@@ -11,6 +11,7 @@ use Templater3;
 
 /**
  * @property Model\Users              $dataUsers
+ * @property Model\UsersProfile              $dataUsersProfile
  * @property \ModWebserviceController $modWebservice
  */
 class Login extends Db {
@@ -361,9 +362,10 @@ class Login extends Db {
             $authNamespace->ADMIN  = true;
             $authNamespace->ROLEID = 0;
         } else {
-            $authNamespace->LN     = $user['lastname'];
-            $authNamespace->FN     = $user['firstname'];
-            $authNamespace->MN     = $user['middlename'];
+            $profile = $this->dataUsersProfile->getFIO($user['u_id']);
+            $authNamespace->LN     = $profile['lastname'];
+            $authNamespace->FN     = $profile['firstname'];
+            $authNamespace->MN     = $profile['middlename'];
             $authNamespace->ADMIN  = $user['is_admin_sw'] == 'Y';
             $authNamespace->ROLE   = $user['role'] ?: -1;
             $authNamespace->ROLEID = $user['role_id'] ?: 0;
@@ -419,17 +421,36 @@ class Login extends Db {
                     $user['u_pass'] = Tool::pass_salt($password);
 
                 } else {
-                    $user = $this->dataUsers->getUserByLogin($login);
+                    $user = $this->db->fetchRow("
+                            SELECT `u_id`, 
+                                   `u_pass`, 
+                                   u.email, 
+                                   `u_login`, 
+                                   u.is_admin_sw, 
+                                   u.visible,
+                                   r.name AS role, 
+                                   u.role_id
+                            FROM `core_users` AS u
+                                LEFT JOIN core_roles AS r ON r.id = u.role_id
+                            WHERE (u.u_login = :login OR u.email = :login) 
+                            LIMIT 1", [
+                                'login' => $login
+                            ]);
+                }
+
+                if ( ! $user) {
+                    throw new Exception($this->translate->tr("Нет такого пользователя"));
+                }
+
+                if ($user['visible'] !== 'Y') {
+                    throw new Exception($this->translate->tr("Пользователь отключен. Для восстановления доступа обратитесь к администратору."));
                 }
             }
 
-            if ( ! $user) {
-                throw new Exception($this->translate->tr("Нет такого пользователя"));
-            }
 
 
             if ( ! Tool::password_verify_secure($password, (string)$user['u_pass'])) {
-                throw new \Exception($this->translate->tr("Неверный пароль"));
+                throw new \Exception($this->translate->tr("Не верный пароль"));
             }
 
             if (Tool::password_needs_upgrade((string)$user['u_pass']) && !empty($user['u_id'])) {

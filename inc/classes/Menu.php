@@ -158,24 +158,24 @@ class Menu extends Acl {
                         }
 
                         if (THEME !== 'default') {
-                            $nav = new Navigation(); //TODO переделать для обработки всех модулей сразу
-                            $nav->setModuleNavigation($module['module_id']);
-
                             if ($modController instanceof \Navigation) {
+                                $nav = new Navigation(); //TODO переделать для обработки всех модулей сразу
+                                $nav->setModuleNavigation($module['module_id']);
                                 $modController->navigationItems($nav);
-                            }
+                                foreach ($nav->toArray() as $item) {
 
-                            foreach ($nav->toArray() as $item) {
+                                    $item['position'] = ! empty($item['position']) ? $item['position'] : 'main';
 
-                                $item['position'] = ! empty($item['position']) ? $item['position'] : 'main';
+                                    if (empty($navigate_items[$item['position']])) {
+                                        $navigate_items[$item['position']] = [];
+                                    }
 
-                                if (empty($navigate_items[$item['position']])) {
-                                    $navigate_items[$item['position']] = [];
+                                    $item['module_name'] = $module_id;
+                                    $navigate_items[$item['position']][] = $item;
                                 }
-
-                                $item['module_name'] = $module_id;
-                                $navigate_items[$item['position']][] = $item;
                             }
+
+
                         }
                     }
                     ob_clean();

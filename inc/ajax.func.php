@@ -381,25 +381,25 @@ class ajaxFunc extends Common {
 	/**
 	 * Принудительная установка значения служебного поля формы
 	 * @param string $form_id - id формы
-	 * @param string $id - имя поля
+	 * @param string $key - имя поля
 	 * @param mixed  $value
 	 */
-	protected function setSessFormField($form_id, $id, $value) {
+	protected function setSessFormField($form_id, $key, $value) {
 		$this->getSessForm($form_id);
-		$this->orderFields[$id] = $value;
+		$this->orderFields[$key] = $value;
 	}
 
 
 	/**
 	 * Получает значение служебного поля формы
 	 * @param string $form_id
-	 * @param string $id
+	 * @param string $key
 	 * @return mixed
 	 */
-	protected function getSessFormField($form_id, $id) {
+	protected function getSessFormField($form_id, $key) {
 
 		$this->getSessForm($form_id);
-        return isset($this->orderFields[$id]) ? $this->orderFields[$id] : null;
+        return isset($this->orderFields[$key]) ? $this->orderFields[$key] : null;
 	}
 
 
