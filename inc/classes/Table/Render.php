@@ -1216,9 +1216,9 @@ class Render extends Acl {
             foreach ($row['cells'] as $field => $cell) {
                 if (is_scalar($cell['value'])) {
                     $value = htmlspecialchars((string)$cell['value'] ?? '');
-                $value = addslashes($value);
-                $value = str_replace(["\n", "\t"], ' ', $value);
-                $value = trim($value);
+                    $value = addslashes($value);
+                    $value = str_replace(["\n", "\t"], ' ', $value);
+                    $value = trim($value);
                 } else {
                     $value = '';
                 }
@@ -1228,9 +1228,9 @@ class Render extends Acl {
             foreach ($row['cells'] as $field => $cell) {
                 if (is_scalar($cell['value'])) {
                     $value = htmlspecialchars((string)$cell['value'] ?? '');
-                $value = addslashes($value);
-                $value = str_replace(["\n", "\t"], ' ', $value);
-                $value = trim($value);
+                    $value = addslashes($value);
+                    $value = str_replace(["\n", "\t"], ' ', $value);
+                    $value = trim($value);
                 } else {
                     $value = '';
                 }

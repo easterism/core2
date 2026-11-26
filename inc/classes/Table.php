@@ -741,11 +741,8 @@ abstract class Table extends Acl {
             }
         }
 
-        if ($profile_controller = $this->getProfileController()) {
-            $hash      = $this->getUniqueHash();
-            $templates = $profile_controller->getUserData("table_template_{$this->resource}_{$hash}");
-        }
-
+        $hash      = $this->getUniqueHash();
+        $templates = $this->emit("getUserData", ["table_template_{$this->resource}_{$hash}"]);
 
         $per_page_list = $this->records_per_page_list;
 
@@ -976,49 +973,45 @@ abstract class Table extends Acl {
 
         //TEMPLATES
         if ( ! empty($this->_post['template_create_' . $this->resource])) {
-            if ($profile_controller = $this->getProfileController()) {
-                $template_title = $this->_post['template_create_' . $this->resource];
-                $hash           = $this->getUniqueHash();
+            $template_title = $this->_post['template_create_' . $this->resource];
+            $hash           = $this->getUniqueHash();
+            $template = $this->emit("getUserData", ["table_template_{$this->resource}_{$hash}"]);
+            $template = $template ?: [];
+            $template[hash('crc32b', $template_title)] = [
+                'title'  => $template_title,
+                'search' => $this->session->table->search ?? [],
+                'column' => $this->session->table->columns ?? [],
+                'order'      => $this->session->table->order ?? [],
+                'order_type' => $this->session->table->order_type ?? [],
+            ];
 
-                $template = $profile_controller->getUserData("table_template_{$this->resource}_{$hash}");
-                $template = $template ?: [];
-                $template[hash('crc32b', $template_title)] = [
-                    'title'  => $template_title,
-                    'search' => $this->session->table->search ?? [],
-                    'column' => $this->session->table->columns ?? [],
-                ];
-
-                $profile_controller->putUserData("table_template_{$this->resource}_{$hash}", $template);
-            }
+            $this->emitAsync("putUserData", ["table_template_{$this->resource}_{$hash}" => $template]);
         }
 
         if ( ! empty($this->_post['template_remove_' . $this->resource])) {
-            if ($profile_controller = $this->getProfileController()) {
-                $template_id = $this->_post['template_remove_' . $this->resource];
-                $hash        = $this->getUniqueHash();
-                $template    = $profile_controller->getUserData("table_template_{$this->resource}_{$hash}");
-                $template    = $template ?: [];
+            $template_id = $this->_post['template_remove_' . $this->resource];
+            $hash        = $this->getUniqueHash();
+            $template    = $this->emit("getUserData", ["table_template_{$this->resource}_{$hash}"]);
+            $template    = $template ?: [];
 
-
-                if (isset($template[$template_id])) {
-                    unset($template[$template_id]);
-                    $profile_controller->putUserData("table_template_{$this->resource}_{$hash}", $template);
-                }
+            if (isset($template[$template_id])) {
+                unset($template[$template_id]);
+                $this->emitAsync("putUserData", ["table_template_{$this->resource}_{$hash}" => $template]);
             }
         }
 
         if ( ! empty($this->_post['template_select_' . $this->resource])) {
-            if ($profile_controller = $this->getProfileController()) {
-                $template_id = $this->_post['template_select_' . $this->resource];
-                $hash        = $this->getUniqueHash();
+            $template_id = $this->_post['template_select_' . $this->resource];
+            $hash        = $this->getUniqueHash();
 
-                $template = $profile_controller->getUserData("table_template_{$this->resource}_{$hash}");
-                $template = $template ?: [];
+            $template = $this->emit("getUserData", ["table_template_{$this->resource}_{$hash}"]);
+            $template = $template ?: [];
 
-                if (isset($template[$template_id])) {
-                    $this->session->table->search  = $template[$template_id]['search'];
-                    $this->session->table->columns = $template[$template_id]['column'];
-                }
+            if (isset($template[$template_id])) {
+                $this->session->table->search  = $template[$template_id]['search'];
+                $this->session->table->columns = $template[$template_id]['column'];
+                $this->session->table->order      = $template[$template_id]['order'] ?? '';
+                $this->session->table->order_type = $template[$template_id]['order_type'] ?? '';
             }
         }
 
@@ -1099,34 +1092,6 @@ abstract class Table extends Acl {
         $this->locutions[$locution] = $text;
     }
 
-
-    /**
-     * Получение контроллера профиля
-     * @return \ModProfileController|null
-     * @throws Exception
-     * @throws \Exception
-     */
-    private function getProfileController(): ?\ModProfileController {
-
-        if ($this->isModuleInstalled('profile')) {
-            $profile_location = $this->getModuleLocation('profile');
-
-            if (!file_exists("$profile_location/ModProfileController.php")) return null;
-
-            if (file_exists("$profile_location/vendor/autoload.php")) {
-                require_once "$profile_location/vendor/autoload.php";
-            }
-
-            require_once "$profile_location/ModProfileController.php";
-
-            return new \ModProfileController();
-
-        } else {
-            return null;
-        }
-    }
-
-
     /**
      * Получение текущего состояния таблицы из базы
      * @return array
@@ -1143,7 +1108,6 @@ abstract class Table extends Acl {
 
         return $table_state;
     }
-
 
 
     /**

@@ -68,8 +68,12 @@ class Emitter extends Db {
             'event' => $event_name,
             'data' => $data
         ]);
+        if (!$w) {
+            //fallback и недоступности job ервера
+            $this->log->info(is_array($data) ? json_encode($data) : $data, ['module' => $module, 'event' => $event_name]);
+            $this->sync($module, $event_name, $data);
+        }
 
-//        $this->log->info(is_array($data) ? json_encode($data) : $data, ['module' => $module, 'event' => $event_name]);
     }
 
 }
