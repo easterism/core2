@@ -23,11 +23,10 @@ class Eventer
         $this->client = new Client([
             'host' => $core_config->cache->options->server->host,
             'port' => $core_config->cache->options->server->port,
-            'password' => $core_config->cache->options->server->password,
-            'prefix' => $_SERVER['SERVER_NAME'] . ":Core2:Eventer"
+            'password' => $core_config->cache->options->server->password
         ]);
         // Создание очереди
-        $this->queue = new RedisStreamQueue($this->client, prefix: 'core2_queue');
+        $this->queue = new RedisStreamQueue($this->client, prefix: $_SERVER['SERVER_NAME'] . ":Core2:Eventer");
         if (!defined("DOC_ROOT")) {
             define("DOC_ROOT", dirname(dirname(str_replace("//", "/", $_SERVER['SCRIPT_FILENAME']))) . "/");
         }
@@ -59,12 +58,12 @@ class Eventer
         $event  = $workload->payload->event;
         $data   = is_object($workload->payload->data) ? get_object_vars($workload->payload->data) : $workload->payload->data;
 
-        // Добавить сообщение в очередь
-        $this->queue->push([
-            'event' => $event,
-            'data' => $data,
-        ], $context);
         try {
+            // Добавить сообщение в очередь
+            $this->queue->push([
+                'event' => $event,
+                'data' => $data,
+            ], $context);
             $this->_emitter->sync($context, $event, $data);
         } catch (\Throwable $e) {
             echo "run $context: ";print_r($e->getMessage());echo "\n";//die;
