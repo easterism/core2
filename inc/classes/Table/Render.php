@@ -1078,7 +1078,7 @@ class Render extends Acl {
                                         $tpl->rows->row->col->switch->assign('[VALUE_Y]',          $value_y);
                                         $tpl->rows->row->col->switch->assign('[VALUE_N]',          $value_n);
                                     } else {
-                                        $tpl->rows->row->col->default->assign('[VALUE]', $value == $value_y ? $this->_("Вкл.") : $this->_("Выкл."));
+                                        $tpl->rows->row->col->default->assign('[VALUE]', $value == $value_y ? $this->translate->tr("Вкл.") : $this->translate->tr("Выкл."));
                                     }
                                     break;
                             }
