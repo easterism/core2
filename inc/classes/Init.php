@@ -155,14 +155,14 @@ class Init extends Acl {
         // Парсим маршрут
         $route = (new Router())->getRoute();
 
-        // Progressive Web App: manifest, service worker, offline и иконки
-        $pwa_response = (new Core2\Pwa())->dispatch($route);
+        if (!$this->auth) {
+            //если нет сессии, уничтожаем адаптер
+            SessionContainer::getDefaultManager()->destroy();
+        }
 
+        // Progressive Web App: manifest, service worker, offline и иконки
+        $pwa_response = (new Core2\Pwa($route))->dispatch();
         if ($pwa_response !== null) {
-            if (!$this->auth) {
-                //если нет сессии, уничтожаем адаптер
-                SessionContainer::getDefaultManager()->destroy();
-            }
             return $pwa_response;
         }
 
@@ -175,27 +175,18 @@ class Init extends Acl {
         }
 
         if (isset($route['api']) && !$this->auth) {
-            if ($route['api'] == 'auth') {
-                //это запросы на регистрацию, восстановление пароля или OAUTH
-                require_once 'core2/inc/classes/Api.php';
-                header('Content-type: application/json; charset="utf-8"');
-                try {
-                    $route['query'] = http_build_query($route['query']); //DEPRECATED
-                    return (new Core2\Api($route))->dispatchApi();
-                } catch (Exception $e) {
-                    return Error::catchJsonException($e->getMessage(), $e->getCode());
-                }
-            } else {
-                header('HTTP/1.1 401 Unauthorized');
-                $registry = Registry::getInstance();
-                if ($registry->isRegistered('core_config')) {
-                    $core_config = $registry->get('core_config');
-                    if ($core_config->auth && $core_config->auth->scheme == 'basic') {
-                        header("WWW-Authenticate: Basic realm={$core_config->auth->basic->realm}, charset=\"UTF-8\"");
-                    }
-                }
-                return '';
+            //авторизация не прошла, а мы здесь
+            //возвращаем WWW-Authenticate с правилами авторизации
+            require_once 'core2/inc/classes/Api.php';
+            $route['query'] = http_build_query($route['query']); //DEPRECATED
+
+            header('Content-type: application/json; charset="utf-8"');
+            try {
+                $out = (new Core2\Api($route))->dispatchApiPublic();
+            } catch (Exception $e) {
+                $out = Error::catchJsonException($e->getMessage(), $e->getCode());
             }
+            return $out;
         }
 
         if ($res = $this->detectWebService()) return $res; //устаревший вызов REST и SOAP
@@ -481,9 +472,9 @@ class Init extends Acl {
             $module_config = $this->getModuleConfig('oauth');
 
             if ( ! $module_config || ! $module_config->hydra) {
-                $config_error = 'Модуль oauth не настроен: секция [hydra] отсутствует в mod/oauth/conf.ini.';
+                $config_error = 'Модуль oauth не настроен: секция [hydra] отсутствует в conf.ini.';
             } elseif (empty($module_config->hydra->public_url)) {
-                $config_error = 'Модуль oauth не настроен: не задан hydra.public_url в mod/oauth/conf.ini.';
+                $config_error = 'Модуль oauth не настроен: не задан hydra.public_url в conf.ini.';
             } else {
                 $hydra_public_url = (string)$module_config->hydra->public_url;
             }
@@ -538,7 +529,6 @@ class Init extends Acl {
                 . 'Proxy /oauth2/, /.well-known/ and /userinfo to the Hydra public listener.',
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
-
 
     /**
      * Проверка на устаревание пароля пользователя

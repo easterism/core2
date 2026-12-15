@@ -412,15 +412,14 @@ class Acl extends Db {
      * @return void
      * @throws Exception
      */
-    protected function checkModule($module, $action): void {
+    protected function checkModule($module, $action, $withAcl = true): void {
         if ($action == 'index') {
-            $_GET['action'] = "index";
 
             if ( ! $this->isModuleActive($module)) {
                 throw new Exception(sprintf($this->translate->tr("Модуль %s не существует"), $module), 404);
             }
 
-            if (! $this->checkAcl($module, 'access')) {
+            if ($withAcl && ! $this->checkAcl($module, 'access')) {
                 throw new Exception(911);
             }
         }
@@ -432,7 +431,7 @@ class Acl extends Db {
             $mods = $this->getSubModule($submodule_id);
 
             //TODO перенести проверку субмодуля в контроллер модуля
-            if ($mods['sm_id'] && !$this->checkAcl($submodule_id, 'access')) {
+            if ($withAcl && $mods['sm_id'] && !$this->checkAcl($submodule_id, 'access')) {
                 throw new Exception(911);
             }
         }
