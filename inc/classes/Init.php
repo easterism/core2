@@ -7,6 +7,7 @@ use Laminas\Session\SessionManager;
 use Laminas\Session\SaveHandler\Cache AS SessionHandlerCache;
 use Laminas\Session\Container as SessionContainer;
 use Laminas\Session\Validator\HttpUserAgent;
+use Laminas\Session\Exception\SessionValidationFailedException;
 use Laminas\Cache\Storage;
 use Core2\Acl;
 use Core2\Login;
@@ -15,8 +16,6 @@ use Core2\Tool;
 use Core2\Error;
 use Core2\Theme;
 use Core2\Router;
-use Memcached;
-
 
 /**
  * Class Init
@@ -56,9 +55,9 @@ class Init extends Acl {
                 'use_only_cookies' => true,
                 'cookie_httponly'  => true,
                 //'cookie_secure' => true,
-                'cookie_lifetime'  => $this->config->session->cookie_lifetime ?? 7200,
+                'cookie_lifetime'  => (int)$this->config->session->cookie_lifetime ?? 7200,
                 'cookie_samesite'  => 'Lax',
-                'gc_maxlifetime'   => $this->config->session->remember_me_seconds ?? 7200,
+                'gc_maxlifetime'   => (int)$this->config->session->remember_me_seconds ?? 7200,
                 'gc_probability'   => 1,
                 'gc_divisor'       => 100,
             ]);
@@ -69,11 +68,15 @@ class Init extends Acl {
                 //cookie работают только по HTTPS
                 $sess_config->setCookieSecure($this->config->session->cookie_secure);
             }
-            $sess_manager = new SessionManager($sess_config);
+            $sess_manager = new SessionManager(
+                $sess_config,
+                null,
+                null,
+                [
+                    new HttpUserAgent(),
+                ]
+            );
             //$sess_manager->setStorage(new SessionStorage());
-
-            $sess_manager->getValidatorChain()->attach('session.validate', [new HttpUserAgent(), 'isValid']);
-            //$sess_manager->getValidatorChain()->attach('session.validate', [new Csrf(), 'isValid']);
             if ($this->config->session->phpSaveHandler) {
                 $options = ['namespace' => $_SERVER['SERVER_NAME'] . ":Session"];
                 if ($this->config->session->remember_me_seconds) $options['ttl'] = $this->config->session->remember_me_seconds;
@@ -108,7 +111,9 @@ class Init extends Acl {
 
             if (!empty($auth->ID) && is_int($auth->ID)) {
 
-                if (!$auth->getManager()->isValid()) {
+                try {
+                    $auth->getManager()->isValid();
+                } catch (SessionValidationFailedException $e) {
                     $this->closeSession('Y');
                 }
                 if ($auth->ID == -1) { //это root
