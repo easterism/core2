@@ -16,9 +16,8 @@ class Emitter extends Db {
     public function __construct() {
         parent::__construct();
         $this->module = 'admin';
-        $mods = $this->dataModules->getIds();
+        $mods = $this->db->fetchPairs("SELECT m_id, module_id FROM core_modules WHERE visible='Y'");
         $out  = [];
-
         foreach ($mods as $id => $mod) {
             $modController = "Mod" . ucfirst($mod) . "Controller";
 
@@ -69,8 +68,12 @@ class Emitter extends Db {
             'event' => $event_name,
             'data' => $data
         ]);
+        if (!$w) {
+            //fallback и недоступности job ервера
+            $this->log->info(is_array($data) ? json_encode($data) : $data, ['module' => $module, 'event' => $event_name]);
+            $this->sync($module, $event_name, $data);
+        }
 
-//        $this->log->info(is_array($data) ? json_encode($data) : $data, ['module' => $module, 'event' => $event_name]);
     }
 
 }

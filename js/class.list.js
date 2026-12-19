@@ -273,11 +273,13 @@ var listx = {
 					var container = '';
 					if (isAjax) var container = document.getElementById(listx.getDomId(id)).parentNode;
 					if (listx.loc[id]) {
-						const searchParams = new URLSearchParams(listx.loc[id]);
+						const parts = listx.loc[id].split('php?');
+						const paramsString = parts.length > 1 ? parts[1] : listx.loc[id];
+						const searchParams = new URLSearchParams(paramsString);
 						const module = searchParams.get("module");
 						let action = searchParams.get("action");
 						if (!action) action = 'index';
-						fetch(module + "/" + action + "/" + id + "?" + res[1] + "." + res[2] + "=" + val, {
+						fetch(module + "/" + action + "/" + id + "?table=" + res[1] + "&field=" + res[2] + "&value=" + val, {
 							method: 'DELETE',
 							credentials: 'same-origin',
 							headers: {'X-Requested-With': 'XMLHttpRequest'}

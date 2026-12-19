@@ -1,31 +1,6 @@
 <?php
-header('Content-Type: text/html; charset=utf-8');
-
-// Определяем DOCUMENT_ROOT (для прямых вызовов, например cron)
-define("DOC_ROOT", dirname(str_replace("//", "/", $_SERVER['SCRIPT_FILENAME'])) . "/");
-define("DOC_PATH", substr(DOC_ROOT, strlen(rtrim($_SERVER['DOCUMENT_ROOT'], '/'))) ? : '/');
-
-$autoload = __DIR__ . "/../../vendor/autoload.php";
-if (!file_exists($autoload)) {
-    \Core2\Error::Exception("Composer autoload is missing.");
-}
-
-require_once($autoload);
-require_once("Error.php");
-
-if ( ! empty($_SERVER['REQUEST_URI'])) {
-    $f = explode(".", basename(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH)));
-    if (!empty($f[1]) && in_array($f[1], ['txt', 'js', 'css', 'env'])) {
-        \Core2\Error::Exception("File not found", 404);
-        exit(); // FIXME Нужно убрать
-    }
-}
-
-require_once("Log.php");
-require_once("Theme.php");
-require_once 'Registry.php';
-require_once 'Config.php';
-require_once("Router.php");
+require_once __DIR__ . "/../../bootstrap.php";
+require_once 'Acl.php';
 
 use Laminas\Session\Config\SessionConfig;
 use Laminas\Session\SessionManager;
@@ -34,133 +9,14 @@ use Laminas\Session\Container as SessionContainer;
 use Laminas\Session\Validator\HttpUserAgent;
 use Laminas\Cache\Storage;
 use Core2\Acl;
-use Core2\I18n;
 use Core2\Login;
 use Core2\Registry;
 use Core2\Tool;
 use Core2\Error;
 use Core2\Theme;
 use Core2\Router;
+use Memcached;
 
-
-$conf_file = DOC_ROOT . "conf.ini";
-
-if (!file_exists($conf_file)) {
-    Error::Exception("conf.ini is missing.", 404);
-}
-$config_origin = [
-    'system'       => ['name' => 'CORE2'],
-    'include_path' => '',
-    'temp'         => getenv('TMP'),
-    'debug'        => ['on' => false],
-    'session'      => [
-        'cookie_httponly'  => true,
-        'use_only_cookies' => true,
-    ],
-    'database' => [
-        'adapter' => 'Pdo_Mysql',
-        'params'  => [
-            'charset' => 'utf8',
-            'driver_options'=> [
-                PDO::ATTR_TIMEOUT => 5,
-//                PDO::ATTR_PERSISTENT => true,
-                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION
-            ],
-            'options' => [
-                'caseFolding'                => false,
-                'autoQuoteIdentifiers'       => true,
-                'allowSerialization'         => true,
-                'autoReconnectOnUnserialize' => true
-            ]
-        ],
-        'isDefaultTableAdapter' => true,
-        'profiler'              => [
-            'enabled' => false,
-            'class'   => 'Zend_Db_Profiler_Firebug',
-        ]
-    ],
-];
-// определяем путь к темповой папке
-if (empty($config_origin['temp'])) {
-    $config_origin['temp'] = sys_get_temp_dir();
-    if (empty($config_origin['temp'])) {
-        $config_origin['temp'] = "/tmp";
-    }
-}
-
-//обрабатываем общий конфиг
-try {
-
-    $section = !empty($_SERVER['SERVER_NAME']) ? $_SERVER['SERVER_NAME'] : 'production';
-
-    $conf     = new Core2\Config($config_origin);
-    $config   = $conf->getData()->merge($conf->readIni($conf_file, $section));
-
-
-    $conf_d = __DIR__ . "/../../conf.ext.ini";
-    if (file_exists($conf_d)) {
-        $config->merge($conf->readIni($conf_d, $section));
-    }
-
-    if (empty($_SERVER['HTTPS'])) {
-        if (isset($config->system) && ! empty($config->system->https)) {
-            header('Location: https://' . $_SERVER['SERVER_NAME']);
-            exit(); // TODO нужно убрать
-        }
-    }
-    $tz = $config->system->timezone;
-    if (!empty($tz)) {
-        date_default_timezone_set($tz);
-    }
-    if (!$config) throw new Exception("Unable to load configuration.");
-}
-catch (Exception $e) {
-    Error::Exception($e->getMessage());
-}
-
-// отладка приложения
-if ($config->debug->on) {
-    error_reporting(E_ALL);
-    ini_set('display_errors', 1);
-} else {
-    ini_set('display_errors', 0);
-}
-
-//проверяем настройки для базы данных
-if ($config->database) {
-    if (empty($config->database->adapter)) {
-        Error::Exception('Database adapter is empty!');
-    }
-    if (empty($config->database->params->dbname)) {
-        Error::Exception('Database name is empty!');
-    }
-}
-
-//конфиг стал только для чтения
-$config->setReadOnly();
-
-
-if (isset($config->include_path) && $config->include_path) {
-    set_include_path(get_include_path() . PATH_SEPARATOR . $config->include_path);
-}
-
-//подключаем мультиязычность
-require_once 'I18n.php';
-$translate = new I18n($config);
-
-//сохраняем конфиг
-Registry::set('config', $config);
-
-//обрабатываем конфиг ядра
-$core_conf_file = __DIR__ . "/../../conf.ini";
-if (file_exists($core_conf_file)) {
-    $config = new Core2\Config();
-    Registry::set('core_config', $config->readIni($core_conf_file, 'production'));
-}
-
-require_once 'Acl.php';
-require_once 'Common.php';
-require_once 'SSE.php';
 
 /**
  * Class Init
@@ -180,7 +36,7 @@ class Init extends Acl {
     /**
      * Общая проверка аутентификации
      */
-    public function checkAuth() {
+    public function checkAuth(): void {
 
         // проверяем, есть ли в запросе токен авторизации
         $auth = $this->checkToken();
@@ -194,17 +50,17 @@ class Init extends Acl {
         if ($this->config->session) {
             $sess_config = new SessionConfig();
             $sess_config->setOptions([
-                'name' => $this->config->session->name ?? 'PHPSESSION',
-                'use_strict_mode' => true,
-                'use_cookies' => true,
+                'name'             => $this->config->session->name ?? 'PHPSESSION',
+                'use_strict_mode'  => true,
+                'use_cookies'      => true,
                 'use_only_cookies' => true,
-                'cookie_httponly' => true,
+                'cookie_httponly'  => true,
                 //'cookie_secure' => true,
-                'cookie_lifetime' => $this->config->session->cookie_lifetime ?? 7200,
-                'cookie_samesite' => 'Lax',
-                'gc_maxlifetime' => $this->config->session->remember_me_seconds ?? 7200,
-                'gc_probability' => 1,
-                'gc_divisor' => 100
+                'cookie_lifetime'  => $this->config->session->cookie_lifetime ?? 7200,
+                'cookie_samesite'  => 'Lax',
+                'gc_maxlifetime'   => $this->config->session->remember_me_seconds ?? 7200,
+                'gc_probability'   => 1,
+                'gc_divisor'       => 100,
             ]);
             if (!empty($this->config->session->save_path)) {
                 $sess_config->setSavePath($this->config->session->save_path);
@@ -248,39 +104,40 @@ class Init extends Acl {
 
             //сохраняем менеджер сессий
             SessionContainer::setDefaultManager($sess_manager);
-
             $auth = new SessionContainer('Auth');
+
             if (!empty($auth->ID) && is_int($auth->ID)) {
-                if (!empty($_POST['login']) && !empty($_POST['password'])) {
-                    //попытка повторного входа
-                    return [
-                        'status'     => 'success',
-                        'return_url' => DOC_PATH,
-                    ];
-                }
+
                 if (!$auth->getManager()->isValid()) {
                     $this->closeSession('Y');
                 }
-                //is user active right now
                 if ($auth->ID == -1) { //это root
                     $this->auth = $auth;
                     Registry::set('auth', $this->auth);
                 }
-                if ($this->isUserActive($auth->ID) && isset($auth->accept_answer) && $auth->accept_answer === true) {
-                    if ($auth->LIVEID) {
-                        $row = $this->dataSession->find($auth->LIVEID)->current();
-                        if (isset($row->is_kicked_sw) && $row->is_kicked_sw == 'Y') {
-                            $this->closeSession();
+                else {
+                    //is user active right now
+                    if (isset($auth->accept_answer) && $auth->accept_answer === true) {
+                        if ($auth->LIVEID) {
+                            $memcached = new Memcached();
+                            $memcached->addServer('localhost', 11211);
+                            $memcached->setOption(Memcached::OPT_CONNECT_TIMEOUT, 1000);
+                            $memcached->setOption(Memcached::OPT_BINARY_PROTOCOL, true);
+
+                            $cacheKey = 'kick_' . md5($_SERVER['SERVER_NAME'] . $auth->LIVEID);
+                            if ($memcached->get($cacheKey)) {
+                                $this->closeSession();
+                                $memcached->delete($cacheKey);
+                            }
                         }
+//                        $sLife = 20;
+//                        $auth->setExpirationSeconds($sLife, "accept_answer");
+
+                        $this->auth = $auth;
+                        Registry::set('auth', $this->auth);
+                    } else {
+                        $this->closeSession('Y');
                     }
-                    $sLife = $this->getSetting('session_lifetime');
-                    if ($sLife) {
-                        $auth->setExpirationSeconds($sLife, "accept_answer");
-                    }
-                    $this->auth = $auth;
-                    Registry::set('auth', $this->auth);
-                } else {
-                    $this->closeSession('Y');
                 }
 
             }
@@ -290,122 +147,62 @@ class Init extends Acl {
 
     /**
      * The main dispatcher
-     *
      * @return mixed|string
      * @throws Exception
      */
-    public function dispatch() {
-
+    public function dispatch(): mixed {
+        header('Content-Type: text/html; charset=utf-8');
         // Парсим маршрут
         $route = (new Router())->getRoute();
+
+        if (!$this->auth) {
+            //если нет сессии, уничтожаем адаптер
+            SessionContainer::getDefaultManager()->destroy();
+        }
+
+        // Progressive Web App: manifest, service worker, offline и иконки
+        $pwa_response = (new Core2\Pwa($route))->dispatch();
+        if ($pwa_response !== null) {
+            return $pwa_response;
+        }
+
+        // OAuth2/OIDC public endpoints обслуживает Ory Hydra, а не Core2.
+        // Они должны быть проксированы nginx на публичный listener Hydra.
+        // Если запрос дошёл до Core2 — проверяем реальную доступность Hydra
+        // и отдаём внятную диагностику вместо голого 401 / редиректа на логин.
+        if ($hydra_error = $this->checkHydraPublicRequest($route)) {
+            return $hydra_error;
+        }
+
         if (isset($route['api']) && !$this->auth) {
-            if ($route['api'] == 'auth') {
-                //это запросы на регистрацию, восстановление пароля или OAUTH
-                require_once 'core2/inc/classes/Api.php';
-                header('Content-type: application/json; charset="utf-8"');
-                try {
-                    return (new Core2\Api($route))->dispatchApi();
-                } catch (Exception $e) {
-                    return Error::catchJsonException($e->getMessage(), $e->getCode());
-                }
-            } else {
-                header('HTTP/1.1 401 Unauthorized');
-                $core_config = Registry::get('core_config');
-                if ($core_config->auth && $core_config->auth->scheme == 'basic') {
-                    header("WWW-Authenticate: Basic realm={$core_config->auth->basic->realm}, charset=\"UTF-8\"");
-                }
-                return '';
+            //авторизация не прошла, а мы здесь
+            //возвращаем WWW-Authenticate с правилами авторизации
+            require_once 'core2/inc/classes/Api.php';
+            $route['query'] = http_build_query($route['query']); //DEPRECATED
+
+            header('Content-type: application/json; charset="utf-8"');
+            try {
+                $out = (new Core2\Api($route))->dispatchApiPublic();
+            } catch (Exception $e) {
+                $out = Error::catchJsonException($e->getMessage(), $e->getCode());
             }
+            return $out;
         }
 
         if ($res = $this->detectWebService()) return $res; //устаревший вызов REST и SOAP
 
-        if (empty($_GET['system_page']) &&
-            ! empty($this->auth->ID) &&
-            ! empty($this->auth->NAME) &&
-            is_int($this->auth->ID)
-        ) {
-
-            if (isset($route['module'])) {
-                if (isset($route['api']) && $route['api'] === 'openapi') {
-                    if ($route['action'] == 'core2.json') {
-                        define("SERVER", (!empty($_SERVER['HTTPS']) ? 'https://' : 'http://') . $_SERVER['SERVER_NAME'] . DOC_PATH);
-                        //генерация свагера для общего API
-                        require_once "OpenApi.php";
-                        header("Cache-Control: no-cache");
-                        $schema = new \Core2\OpenApi();
-                        $html = $schema->render();
-                        return $html;
-                    }
-                    if ($route['action'] == 'sections') {
-                        require_once "OpenApiSpec.php";
-                        header('Content-Type: application/json');
-                        $schema = new \Core2\OpenApiSpec();
-                        $this->setupAcl();
-                        if ( ! empty($route['params'])) {
-                            $section = key($route['params']);
-                            return json_encode($schema->getSectionSchema($section));
-                        }
-                        return json_encode([ 'sections' => $schema->getSections() ]);
-                    }
-                }
-                elseif ($route['module'] === 'sse') {
-
-                    $this->setContext("admin", "sse");
-                    session_write_close();
-                    header("Content-Type: text/event-stream; charset=utf-8");
-                    header("X-Accel-Buffering: no");
-                    header("Cache-Control: no-cache");
-
-                    $sse = new Core2\SSE();
-                    $sse->run();
-                    return '';
-                }
-            }
-
-            // LOG USER ACTIVITY
-            $logExclude = array(
-                'profile/index/unread', //Запросы на проверку не прочитанных сообщений не будут попадать в журнал запросов
-            );
-
-            $this->logActivity($logExclude);
-            //TODO CHECK DIRECT REQUESTS except iframes
-
-            require_once 'Zend_Session_Namespace.php'; //DEPRECATED
-            require_once 'core2/inc/Interfaces/Delete.php';
-            require_once 'core2/inc/Interfaces/File.php';
-            require_once 'core2/inc/Interfaces/Subscribe.php';
-            require_once 'core2/inc/Interfaces/Switches.php';
-
-            $this->setupAcl();
-
-            if ($you_need_to_pay = $this->checkBilling()) return $you_need_to_pay;
-
-            if (!empty($_POST)) {
-                //может ли xajax обработать запрос
-                $xajax = new xajax();
-                if ($xajax->canProcessRequest()) {
-                    $xajax->register(XAJAX_FUNCTION, 'post'); //регистрация xajax функции post()
-                    $xajax->processRequest();
-                    return '';
-                }
-                else {
-                    unset($xajax);
-                }
-            }
-
-        }
-        else {
+        if (empty($this->auth->ID)) {
             require_once 'Login.php';
 
             $login = new Login();
             $this->setupSkin();
-            parse_str($route['query'], $request);
+            $request = $route['query'];
             if (array_key_exists('X-Requested-With', Tool::getRequestHeaders())) {
                 if ( ! empty($request['module'])) {
                     throw new Exception('expired');
                 }
             }
+
             if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ( ! empty($_POST['xjxr'])) {
                     throw new Exception('expired');
@@ -427,6 +224,7 @@ class Init extends Acl {
 
             //Immutable блокирует запись сессии
             //SessionContainer::getDefaultManager()->getStorage()->markImmutable();
+
             $response = $login->dispatch($route);
             $blockNamespace = new SessionContainer('Block');
             if (empty($blockNamespace->blocked)) {
@@ -434,6 +232,93 @@ class Init extends Acl {
             }
             return $response;
         }
+
+        if (isset($route['module'])) {
+            if (isset($route['api']) && $route['api'] === 'openapi') {
+                if ($route['action'] == 'core2.json') {
+                    define("SERVER", (!empty($_SERVER['HTTPS']) ? 'https://' : 'http://') . $_SERVER['SERVER_NAME'] . DOC_PATH);
+                    //генерация свагера для общего API
+                    require_once "OpenApi.php";
+                    header("Cache-Control: no-cache");
+                    $schema = new \Core2\OpenApi();
+                    $html = $schema->render();
+                    return $html;
+                }
+                if ($route['action'] == 'sections') {
+                    require_once "OpenApiSpec.php";
+                    header('Content-Type: application/json');
+                    $schema = new \Core2\OpenApiSpec();
+                    $this->setupAcl();
+                    if ( ! empty($route['params'])) {
+                        $section = key($route['params']);
+                        return json_encode($schema->getSectionSchema($section));
+                    }
+                    return json_encode([ 'sections' => $schema->getSections() ]);
+                }
+            }
+            elseif ($route['module'] === 'sse') {
+
+                $this->setContext("admin", "sse");
+                $sse = new Core2\SSE();
+
+                session_write_close();
+                header("Content-Type: text/event-stream; charset=utf-8");
+                header("X-Accel-Buffering: no");
+                header("Cache-Control: no-cache");
+                header('Connection: keep-alive');
+
+                $sse->run();
+                return '';
+            }
+            elseif ($route['module'] === 'change_pass') {
+                require_once 'Login.php';
+                $login = new Login();
+                $this->setupSkin();
+                return $login->dispatch($route);
+            }
+        }
+
+        // LOG USER ACTIVITY
+        $logExclude = array(
+            'profile/index/unread', //Запросы на проверку не прочитанных сообщений не будут попадать в журнал запросов
+        );
+
+        $this->logActivity($logExclude);
+        //TODO CHECK DIRECT REQUESTS except iframes
+
+        //Проверка устаревания пароля
+        $this->checkExpired();
+
+        require_once 'Zend_Session_Namespace.php'; //DEPRECATED
+        require_once 'core2/inc/Interfaces/Delete.php';
+        require_once 'core2/inc/Interfaces/File.php';
+        require_once 'core2/inc/Interfaces/Subscribe.php';
+        require_once 'core2/inc/Interfaces/Switches.php';
+
+        $this->setupAcl();
+
+        if ($you_need_to_pay = $this->checkBilling()) return $you_need_to_pay;
+
+        if (!empty($route['query']['filehandler'])) {
+            //запрос к файлу
+            $this->fileAction($route);
+            return '';
+        }
+
+        if (!empty($_POST)) {
+            //может ли xajax обработать запрос
+            $xajax = new xajax();
+            if ($xajax->canProcessRequest()) {
+                $xajax->register(XAJAX_FUNCTION, 'post'); //регистрация xajax функции post()
+                $xajax->processRequest();
+                return '';
+            }
+            else {
+                unset($xajax);
+            }
+        }
+
+
 
         //$requestDir = str_replace("\\", "/", dirname($_SERVER['REQUEST_URI']));
 
@@ -469,11 +354,11 @@ class Init extends Acl {
             if ($extension) $module = substr($module, 0, strrpos($module, '.'));
             if ($module == 'index') $module = "admin";
 
-            if (!$module) throw new Exception($this->translate->tr("Модуль не найден"), 404);
+            if (!$module) {
+                throw new Exception($this->translate->tr("Модуль не найден"), 404);
+            }
             $action = $route['action'];
             $this->setContext($module, $action);
-
-            if ($this->fileAction()) return '';
 
             $this->setupSkin();
 
@@ -549,38 +434,131 @@ class Init extends Acl {
     }
 
 
+    /**
+     * Диагностика запросов к публичным OAuth2/OIDC эндпоинтам, которые
+     * обслуживает Ory Hydra. Если такой запрос дошёл до Core2, значит nginx
+     * не проксирует их на Hydra. Проверяем доступность Hydra и возвращаем
+     * корректную OAuth2-ошибку, вместо 401/редиректа на логин.
+     *
+     * @param array $route
+     * @return string|null JSON-ответ с ошибкой либо null, если это не Hydra-путь
+     */
+    private function checkHydraPublicRequest(array $route): ?string {
+
+        $hydra_ns = ['oauth2', '.well-known', 'userinfo'];
+
+        $is_hydra_request =
+            (isset($route['api'])    && in_array(strtolower((string)$route['api']),    $hydra_ns, true)) ||
+            (isset($route['module']) && in_array(strtolower((string)$route['module']), $hydra_ns, true));
+
+        if ( ! $is_hydra_request) {
+            return null;
+        }
+
+        // не перехватываем служебные пути (.well-known/acme-challenge и т.п.)
+        if (isset($route['api']) && strtolower((string)$route['api']) === '.well-known'
+            && strtolower((string)($route['action'] ?? '')) === 'acme-challenge'
+        ) {
+            return null;
+        }
+
+        header('Content-type: application/json; charset="utf-8"');
+
+        $module_config    = false;
+        $hydra_public_url = '';
+        $config_error     = '';
+
+        try {
+            $module_config = $this->getModuleConfig('oauth');
+
+            if ( ! $module_config || ! $module_config->hydra) {
+                $config_error = 'Модуль oauth не настроен: секция [hydra] отсутствует в conf.ini.';
+            } elseif (empty($module_config->hydra->public_url)) {
+                $config_error = 'Модуль oauth не настроен: не задан hydra.public_url в conf.ini.';
+            } else {
+                $hydra_public_url = (string)$module_config->hydra->public_url;
+            }
+
+        } catch (\Throwable $e) {
+            $config_error = 'Не удалось прочитать конфигурацию модуля oauth: ' . $e->getMessage();
+        }
+
+        if ($config_error !== '') {
+            http_response_code(503);
+            return json_encode([
+                'error'             => 'temporarily_unavailable',
+                'error_description' => 'OAuth2/OIDC public endpoints are served by Ory Hydra, not Core2. ' . $config_error,
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        }
+
+        $reachable   = false;
+        $probe_error = '';
+
+        try {
+            $location = $this->getModuleLocation('oauth');
+            $hydra_class_file = $location ? $location . '/classes/Hydra/Hydra.php' : '';
+
+            if ( ! $hydra_class_file || ! is_file($hydra_class_file)) {
+                throw new \RuntimeException('класс Core2\\Mod\\Oauth\\Hydra\\Hydra не найден');
+            }
+
+            require_once $hydra_class_file;
+
+            $hydra = new \Core2\Mod\Oauth\Hydra\Hydra($module_config->hydra->toArray());
+            $hydra->publicRequest('GET', '/.well-known/openid-configuration');
+            $reachable = true;
+
+        } catch (\Throwable $e) {
+            $probe_error = $e->getMessage();
+        }
+
+        if ( ! $reachable) {
+            http_response_code(502);
+            return json_encode([
+                'error'             => 'bad_gateway',
+                'error_description' => 'Ory Hydra public endpoint is unreachable at ' . $hydra_public_url
+                    . '. Check that Hydra is running and hydra.public_url is correct. Details: ' . $probe_error,
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        }
+
+        http_response_code(503);
+        return json_encode([
+            'error'             => 'temporarily_unavailable',
+            'error_description' => 'OAuth2/OIDC public endpoints are served by Ory Hydra, not Core2. '
+                . 'Hydra is reachable at ' . $hydra_public_url . ', but the nginx proxy is not configured. '
+                . 'Proxy /oauth2/, /.well-known/ and /userinfo to the Hydra public listener.',
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
 
     /**
-     * проверка модуля на доступность
-     * @param $module
-     * @param $action
+     * Проверка на устаревание пароля пользователя
      * @return void
-     * @throws \Core2\JsonException
      * @throws Exception
      */
-    private function checkModule($module, $action): void {
-        if ($action == 'index') {
-            $_GET['action'] = "index";
+    private function checkExpired()
+    {
 
-            if ( ! $this->isModuleActive($module)) {
-                throw new Exception(sprintf($this->translate->tr("Модуль %s не существует"), $module), 404);
+        if ($this->config?->registry?->pass_expired == 'Y') {
+            if ( ! empty($this->auth->check_expired)) {
+                return;
             }
 
-            if (! $this->checkAcl($module, 'access')) {
-                throw new Exception(911);
+            if ( ! empty($this->config->registry->pass_expired_exception_user_id)) {
+                $exception_ids = explode(',', $this->config->registry->pass_expired_exception_user_id);
+                if (in_array($this->auth->ID, $exception_ids)) {
+                    $this->auth->check_expired = 1;
+                    return;
+                }
             }
-        }
-        else {
-            $submodule_id = $module . '_' . $action;
-            if ( ! $this->isModuleActive($submodule_id)) {
-                throw new Exception(sprintf($this->translate->tr("Субмодуль %s не существует"), $action), 404);
-            }
-            $mods = $this->getSubModule($submodule_id);
 
-            //TODO перенести проверку субмодуля в контроллер модуля
-            if ($mods['sm_id'] && !$this->checkAcl($submodule_id, 'access')) {
-                throw new Exception(911);
+            $data_user = $this->dataUsers->getUserById($this->auth->ID);
+
+            if (
+                (new DateTime($data_user['date_expired'])) < (new DateTime())) {
+                header('Location: /change_pass');
+                exit;
             }
+            $this->auth->check_expired = 1;
         }
     }
 
@@ -640,30 +618,6 @@ class Init extends Acl {
 
 
     /**
-     * @param int $pid
-     * @return string|null
-     */
-    private function getPidCommand(int $pid):? string {
-
-        $output = [];
-        $cmd    = sprintf("ps -p %d -o command", $pid);
-        exec($cmd, $output);
-
-        $result = null;
-
-        if ( ! empty($output[1])) {
-            $line = $output[1];
-
-            if (preg_match("~(?P<command>.+)$~", $line, $matches)) {
-                $result = $matches['command'];
-            }
-        }
-
-        return $result;
-        }
-
-
-    /**
      * Направлен ли запрос к вебсервису
      * @deprecated
      */
@@ -681,10 +635,10 @@ class Init extends Acl {
                 'action'  => $matches[2]
             ];
         }
-        else if (preg_match('~api/(?<module>[a-zA-Z0-9_]+)/v(?<version>\d+\.\d+)(?:/)(?<action>[^?]*?)(?:/|)(?:\?|$)~', $_SERVER['REQUEST_URI'], $matches)) {
+        else if (preg_match('~api/(?<module>[a-zA-Z0-9_]+)/v(?<version>\d+\.\d+)/(?<action>[^?]*?)(?:/|)(?:\?|$)~', $_SERVER['REQUEST_URI'], $matches)) {
             $is_rest = $matches;
         }
-        else if (preg_match('~rest/(?<module>[a-zA-Z0-9_]+)/v(?<version>\d+\.\d+)(?:/)(?<action>[^?]*?)(?:/|)(?:\?|$)~', $_SERVER['REQUEST_URI'], $matches)) {
+        else if (preg_match('~rest/(?<module>[a-zA-Z0-9_]+)/v(?<version>\d+\.\d+)/(?<action>[^?]*?)(?:/|)(?:\?|$)~', $_SERVER['REQUEST_URI'], $matches)) {
             $is_rest = $matches;
         }
         else if (preg_match('~^(wsdl_([a-zA-Z0-9_]+)\.xml|ws_([a-zA-Z0-9_]+)\.php)~', basename($_SERVER['REQUEST_URI']), $matches)) {
@@ -740,6 +694,20 @@ class Init extends Acl {
                 //TODO сделать поддержку других видов авторизации
                 if (!$token) return;
                 //TODO заменить модуль webservice на модуль auth
+                $bucket = new Core2\TokenBucket(
+                    capacity: 30,
+                    refillRate: 5.0
+                );
+                if (!$bucket->consume($token)) {
+                    $retry = $bucket->getRetryAfter($token);
+                    http_response_code(429);
+                    header('Retry-After: ' . (int) ceil($retry));
+                    $remains = $bucket->getTokens($token);
+                    header('X-RateLimit-Remaining: ' . (int) ceil($remains));
+                    echo "429 Too Many Requests. Повторите через " . round($retry, 2) . " сек.\n";
+                    die;
+                }
+
                 $this->setContext('webservice');
                 $this->checkWebservice();
                 $webservice_api = new ModWebserviceApi();
@@ -786,6 +754,17 @@ class Init extends Acl {
             $apikey  = ! empty($_SERVER['HTTP_CORE2_APIKEY']) ? trim($_SERVER['HTTP_CORE2_APIKEY']) : trim($_GET['apikey']);
             //DEPRECATED ктото пытается авторизовать запрос при помощи api ключа
             // ключ проверим в webservice, если такой есть, то пропустим запрос, как если бы он авторизовался легальным способом
+            $bucket = new Core2\TokenBucket(
+                capacity: 2,        // максимум 5 запросов
+                refillRate: 1.0     // +1 запрос в секунду
+            );
+            if (!$bucket->consume($token)) {
+                $retry = $bucket->getRetryAfter($token);
+                http_response_code(429);
+                header('Retry-After: ' . (int) ceil($retry));
+                echo "429 Too Many Requests. Повторите через " . round($retry, 2) . " сек.\n";
+                die;
+            }
             $this->checkWebservice();
             $webservice_api = new ModWebserviceApi();
             return $webservice_api->dispatchApikey(trim($apikey));
@@ -867,50 +846,46 @@ class Init extends Acl {
      * @return bool
      * @throws Exception
      */
-    private function fileAction() {
-        if (!empty($_GET['module']) && !empty($_GET['filehandler'])) {
-            $table = trim(strip_tags($_GET['filehandler']));
-            if (!$table) throw new Exception($this->translate->tr("Ошибка запроса к файловому объекту"), 400);
-            $context = '';
-            $id = 0;
-            if (isset($_GET['listid'])) {
-                $context = 'field_' . $_GET['f'];
-                $id = $_GET['listid'];
-            } else {
-                if (!empty($_GET['fileid'])) {
-                    $context = 'fileid';
-                    $id      = $_GET['fileid'];
-                } elseif (!empty($_GET['thumbid'])) {
-                    $context = 'thumbid';
-                    $id      = $_GET['thumbid'];
-                } elseif (!empty($_GET['tfile'])) {
-                    $context = 'tfile';
-                    $id      = $_GET['tfile'];
-                }
-                if (!$id) throw new Exception(404);
+    private function fileAction($route) {
+        $table = trim(strip_tags($route['query']['filehandler']));
+        if (!$table) throw new Exception($this->translate->tr("Ошибка запроса к файловому объекту"), 400);
+        $context = '';
+        $id = 0;
+        if (isset($route['query']['listid'])) {
+            $context = 'field_' . $route['query']['f'];
+            $id = $route['query']['listid'];
+        } else {
+            if (!empty($route['query']['fileid'])) {
+                $context = 'fileid';
+                $id      = $route['query']['fileid'];
+            } elseif (!empty($route['query']['thumbid'])) {
+                $context = 'thumbid';
+                $id      = $route['query']['thumbid'];
+            } elseif (!empty($route['query']['tfile'])) {
+                $context = 'tfile';
+                $id      = $route['query']['tfile'];
             }
-
-            if (!$context) throw new Exception($this->translate->tr("Не удалось определить контекст файла"), 400);
-
-            if ($_GET['module'] !== 'admin') {
-                $module          = $_GET['module'];
-                $location        = $this->getModuleLocation($module); //определяем местоположение модуля
-                $modController   = "Mod" . ucfirst(strtolower($module)) . "Controller";
-                $this->requireController($location, $modController);
-                $modController  = new $modController();
-                if ($modController instanceof File) {
-                    $res = $modController->action_filehandler($context, $table, (int) $id);
-                    if ($res) {
-                        return true;
-                    }
-                }
-            }
-            require_once 'core2/inc/CoreController.php';
-            $core = new CoreController();
-            $res = !empty($_GET['action']) ? $_GET['module'] . '_' . $_GET['action'] : $_GET['module'];
-            return $core->fileHandler($res, $context, $table, $id);
+            if (!$id) throw new Exception(404);
         }
-        return false;
+
+        if (!$context) throw new Exception($this->translate->tr("Не удалось определить контекст файла"), 400);
+
+        if ($route['module'] !== 'admin' && $context !== 'tfile') {
+            $location        = $this->getModuleLocation($route['module']); //определяем местоположение модуля
+            $modController   = "Mod" . ucfirst(strtolower($route['module'])) . "Controller";
+            $this->requireController($location, $modController);
+            $modController  = new $modController();
+            if ($modController instanceof File) {
+                $res = $modController->action_filehandler($context, $table, (int) $id);
+                if ($res) {
+                    return true;
+                }
+            }
+        }
+        require_once 'core2/inc/CoreController.php';
+        $core = new CoreController();
+        $res = $route['action'] != 'index' ? $route['module'] . '_' . $route['action'] : $route['module'];
+        return $core->fileHandler($res, $context, $table, $id);
     }
 
 
@@ -991,7 +966,7 @@ class Init extends Acl {
             require_once($billing_page_path);
 
             if ( ! class_exists('Billing_Disable')) {
-                throw new Exception($this->_("Class Billing_Disable does not exists"));
+                throw new Exception($this->translate->tr("Class Billing_Disable does not exists"));
             }
 
             $billing_disable = new Billing_Disable();
@@ -1034,14 +1009,23 @@ function post($func, $loc, $data) {
     if ($route['module'] == 'admin') {
         require_once __DIR__ . "/../../mod/admin/ModAjax.php";
         $auth = Registry::get('auth');
-        if ( ! $auth->ADMIN) throw new Exception(911);
 
-        $xajax = new ModAjax($res);
-        if (method_exists($xajax, $func)) {
-            if (!empty($data['class_refid'])) $xajax->setRefId((int) $data['class_refid']);
-            $xajax->setupAcl();
+        if ( ! $auth->ADMIN) {
+            throw new Exception(911);
+        }
+
+        $mod_ajax = new ModAjax($res);
+
+        if (method_exists($mod_ajax, $func)) {
+            if ( ! empty($data['class_refid'])) {
+                $mod_ajax->setRefId((int)$data['class_refid']);
+            }
+
+            $mod_ajax->setupAcl();
+
             try {
-                return $xajax->$func($data);
+                $mod_ajax->setData($data);
+                return $mod_ajax->$func($data);
             } catch (Exception $e) {
                 Error::catchXajax($e, $res);
             }
@@ -1061,23 +1045,31 @@ function post($func, $loc, $data) {
         }
 
         $location  = $acl->getModuleLocation($route['module']);
-        $file_path = $location . "/ModAjax.php";
+        $file_path = "{$location}/ModAjax.php";
 
         if (file_exists($file_path)) {
-            $autoload = $location . "/vendor/autoload.php";
+            $autoload = "{$location}/vendor/autoload.php";
             if (file_exists($autoload)) {
                 require_once $autoload;
             }
 
             require_once $file_path;
-            $xajax = new ModAjax($res);
-            $func = 'ax' . ucfirst($func);
-            if (method_exists($xajax, $func)) {
-                if (!empty($data['class_refid'])) $xajax->setRefId((int) $data['class_refid']);
+
+            $mod_ajax = new ModAjax($res);
+            $func     = 'ax' . ucfirst($func);
+
+            if (method_exists($mod_ajax, $func)) {
+                if ( ! empty($data['class_refid'])) {
+                    $mod_ajax->setRefId((int)$data['class_refid']);
+                }
+
                 try {
-                    parse_str($route['query'], $params);
-                    $data['params'] = $params;
-                    return $xajax->$func($data);
+                    // DEPRECATED
+                    $data['params'] = $route['query'];
+
+                    $mod_ajax->setData($data);
+                    return $mod_ajax->$func($data);
+
                 } catch (Exception $e) {
                     Error::catchXajax($e, $res);
                 }

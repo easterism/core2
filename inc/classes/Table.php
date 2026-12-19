@@ -62,14 +62,18 @@ abstract class Table extends Acl {
     protected $current_page             = 1;
     protected $max_height               = null;
     protected $is_ajax                  = false;
-    protected $is_round_calc            = false;
+    protected $is_overflow              = false;
     protected $head_top                 = false;
     protected $deleteKey                = '';
     protected $table                    = '';
     protected $primary_key              = '';
 
-    private bool $is_update_state  = false;
-    private bool $is_initial_state = false;
+    private bool  $is_update_state  = false;
+    private bool  $is_initial_state = false;
+    private string $request_url     = '';
+    private array $_get             = [];
+    private array $_post            = [];
+    private array $legend_items     = [];
 
     /**
      * @var SessionContainer
@@ -93,6 +97,8 @@ abstract class Table extends Acl {
     const SEARCH_AUTOCOMPLETE_TABLE = 'autocomplete_table';
 
     const FILTER_SELECT      = 'select';
+
+    const FILTER_SELECT2     = 'select2';
     const FILTER_TEXT        = 'text';
     const FILTER_MATCH       = 'match';
     const FILTER_TEXT_STRICT = 'text_strict';
@@ -124,151 +130,31 @@ abstract class Table extends Acl {
 
         parent::__construct();
 
-        $this->resource = $resource;
-
-        $this->current_page = isset($_GET["_page_{$this->resource}"]) && $_GET["_page_{$this->resource}"] > 0
-            ? (int)$_GET["_page_{$this->resource}"]
-            : 1;
-
-        $this->session = new SessionContainer($this->resource);
+        $this->resource    = $resource;
+        $this->_get        = $_GET;
+        $this->_post       = $_POST;
+        $this->request_url = $_SERVER['REQUEST_URI'] ?? '';
+        $this->session     = new SessionContainer($this->resource);
 
         if ( ! isset($this->session->table)) {
             $this->session->table   = new \stdClass();
             $this->is_initial_state = true;
         }
 
-        // SEARCH
-        if ( ! empty($_POST['search']) && ! empty($_POST['search'][$resource])) {
-            $this->clearSearch();
-            foreach ($_POST['search'][$resource] as $nmbr_field => $search_value) {
-                if (is_array($search_value)) {
-                    $isset_value = false;
-                    foreach ($search_value as $search_item) {
-                        if ($search_item || $search_item === 0) {
-
-                            $isset_value = true;
-                            break;
-                        }
-                    }
-
-                    if ( ! $isset_value) {
-                        $search_value = null;
-                    }
-                }
-
-                $this->setSearch($nmbr_field, $search_value);
-            }
-
-            unset($_POST['search'][$resource]);
-        }
-        if ( ! empty($_POST['search_clear_' . $this->resource])) {
-            $this->clearSearch();
-        }
-
-        // FILTER
-        if ( ! empty($_POST['filter']) && ! empty($_POST['filter'][$resource])) {
-            $all_empty = true;
-            foreach ($_POST['filter'][$resource] as $filter) {
-                if ($filter !== '') {
-                    $all_empty = false;
-                    break;
-                }
-            }
-            if ($all_empty) {
-                $this->clearFilter();
-            } else {
-                foreach ($_POST['filter'][$resource] as $nmbr_field => $filter_value) {
-                    if (is_array($filter_value)) {
-                        $isset_value = false;
-                        foreach ($filter_value as $filter_item) {
-                            if ($filter_item) {
-                                $isset_value = true;
-                                break;
-                            }
-                        }
-
-                        if ( ! $isset_value) {
-                            $filter_value = null;
-                        }
-                    }
-
-                    $this->setFilter($nmbr_field, $filter_value);
-                }
-            }
-
-            unset($_POST['filter'][$resource]);
-        }
-        if ( ! empty($_POST['filter_clear_' . $this->resource])) {
-            $this->clearFilter();
-        }
+        $this->init();
+    }
 
 
-        // RECORDS PER PAGE
-        if (isset($_POST["count_{$this->resource}"])) {
-            $this->session->table->records_per_page = abs((int)$_POST["count_{$this->resource}"]);
-            $this->is_update_state = true;
-        }
+    /**
+     * @param \Core2\Request $request
+     * @return void
+     */
+    public function setRequest(\Core2\Request $request): void {
 
-        // COLUMNS
-        if (isset($_POST["columns_{$this->resource}"]) && is_array($_POST["columns_{$this->resource}"])) {
-            $columns = $_POST["columns_{$this->resource}"];
-            unset($_POST['columns_' . $resource]);
+        $this->_post = $request->getPost();
+        $this->_get  = $request->getQueryParams();
 
-            $this->session->table->columns = [];
-
-            if ( ! empty($columns)) {
-                foreach ($columns as $column) {
-                    if (is_string($column)) {
-                        $this->session->table->columns[$column] = true;
-                        $this->is_update_state                  = true;
-                    }
-                }
-            }
-        }
-
-        if (isset($this->session->table->records_per_page) && $this->session->table->records_per_page >= 0) {
-            $this->records_per_page = $this->session->table->records_per_page;
-            $this->records_per_page = $this->records_per_page === 0
-                ? 1000000000
-                : $this->records_per_page;
-
-            $this->is_update_state = true;
-        }
-
-        // ORDERING
-        if ( ! empty($_POST['order_' . $resource])) {
-            $order = $_POST['order_' . $resource];
-            unset($_POST['order_' . $resource]);
-
-            if (empty($this->session->table->order)) {
-                $this->session->table->order      = $order;
-                $this->session->table->order_type = "asc";
-                $this->is_update_state            = true;
-
-            } else {
-                if ($order == $this->session->table->order) {
-                    if ($this->session->table->order_type == "asc") {
-                        $this->session->table->order_type = "desc";
-                        $this->is_update_state            = true;
-
-                    } elseif ($this->session->table->order_type == "desc") {
-                        $this->session->table->order      = "";
-                        $this->session->table->order_type = "";
-                        $this->is_update_state            = true;
-
-                    } elseif ($this->session->table->order_type == "") {
-                        $this->session->table->order_type = "asc";
-                        $this->is_update_state            = true;
-                    }
-
-                } else {
-                    $this->session->table->order      = $order;
-                    $this->session->table->order_type = "asc";
-                    $this->is_update_state            = true;
-                }
-            }
-        }
-
+        $this->init();
     }
 
 
@@ -289,11 +175,25 @@ abstract class Table extends Acl {
 
 
     /**
-     * @param bool $is_ajax
+     * @param bool $is_overflow
      */
-    public function setAjax(bool $is_ajax = true) {
+    public function setOverflow(bool $is_overflow): void {
+        $this->is_overflow = $is_overflow;
+    }
+
+
+    /**
+     * @param bool        $is_ajax
+     * @param string|null $request_url
+     * @return void
+     */
+    public function setAjax(bool $is_ajax = true, string|null $request_url = null): void {
 
         $this->is_ajax = $is_ajax;
+
+        if ($request_url) {
+            $this->request_url = $request_url;
+        }
     }
 
 
@@ -324,17 +224,6 @@ abstract class Table extends Acl {
     public function setRecordsPerPageList(array $page_list): array {
 
         return $this->records_per_page_list = $page_list;
-    }
-
-
-    /**
-     * Использование примерного подсчета количества
-     * @param bool $is_round_calc
-     * @return void
-     */
-    public function setRoundCalc(bool $is_round_calc) {
-
-        $this->is_round_calc = $is_round_calc;
     }
 
 
@@ -426,7 +315,7 @@ abstract class Table extends Acl {
      * @param int|null $nmbr_control
      * @return mixed
      */
-    public function getSearch(int $nmbr_control = null): mixed {
+    public function getSearch(?int $nmbr_control = null): mixed {
 
         $search = null;
 
@@ -453,7 +342,7 @@ abstract class Table extends Acl {
      * @param int|null $nmbr_control
      * @return mixed
      */
-    public function getFilters(int $nmbr_control = null): mixed {
+    public function getFilters(?int $nmbr_control = null): mixed {
 
         $filter = null;
 
@@ -852,11 +741,8 @@ abstract class Table extends Acl {
             }
         }
 
-        if ($profile_controller = $this->getProfileController()) {
-            $hash      = $this->getUniqueHash();
-            $templates = $profile_controller->getUserData("table_template_{$this->resource}_{$hash}");
-        }
-
+        $hash      = $this->getUniqueHash();
+        $templates = $this->emit("getUserData", ["table_template_{$this->resource}_{$hash}"]);
 
         $per_page_list = $this->records_per_page_list;
 
@@ -874,7 +760,8 @@ abstract class Table extends Acl {
         }
 
         $data = [
-            'resource' => $this->resource,
+            'resource'    => $this->resource,
+            'request_url' => $this->request_url,
             'show'     => [
                 'header'        => $this->show_header,
                 'toolbar'       => $this->show_service,
@@ -896,6 +783,8 @@ abstract class Table extends Acl {
             'recordsTotalMore'   => $this->records_total_more,
             'recordsPerPageList' => $per_page_list,
             'max_height'         => $this->max_height,
+            'is_overflow'        => $this->is_overflow,
+            'legend_items'       => $this->legend_items,
             'records'            => $records,
         ];
 
@@ -919,7 +808,8 @@ abstract class Table extends Acl {
         if ( ! empty($this->is_round_calc)) {
             $data['isRoundCalc']       = $this->is_round_calc;
             $data['recordsTotalRound'] = $this->records_total_round;
-            $data['countPages']         = ceil($this->records_total_round / $this->records_per_page);
+            $data['roundCalcCount']    = $this->round_calc_count;
+            $data['countPages']        = ceil($this->records_total_round / $this->records_per_page);
         }
         if ( ! empty($filter)) {
             $data['filter'] = $filter;
@@ -1043,6 +933,16 @@ abstract class Table extends Acl {
 
 
     /**
+     * @param array $items
+     * @return void
+     */
+    public function setLegend(array $items): void {
+
+        $this->legend_items = $items;
+    }
+
+
+    /**
      * @return void
      * @throws Exception
      * @throws \Zend_Db_Adapter_Exception
@@ -1072,50 +972,46 @@ abstract class Table extends Acl {
         }
 
         //TEMPLATES
-        if ( ! empty($_POST['template_create_' . $this->resource])) {
-            if ($profile_controller = $this->getProfileController()) {
-                $template_title = $_POST['template_create_' . $this->resource];
-                $hash           = $this->getUniqueHash();
+        if ( ! empty($this->_post['template_create_' . $this->resource])) {
+            $template_title = $this->_post['template_create_' . $this->resource];
+            $hash           = $this->getUniqueHash();
+            $template = $this->emit("getUserData", ["table_template_{$this->resource}_{$hash}"]);
+            $template = $template ?: [];
+            $template[hash('crc32b', $template_title)] = [
+                'title'  => $template_title,
+                'search' => $this->session->table->search ?? [],
+                'column' => $this->session->table->columns ?? [],
+                'order'      => $this->session->table->order ?? [],
+                'order_type' => $this->session->table->order_type ?? [],
+            ];
 
-                $template = $profile_controller->getUserData("table_template_{$this->resource}_{$hash}");
-                $template = $template ?: [];
-                $template[hash('crc32b', $template_title)] = [
-                    'title'  => $template_title,
-                    'search' => $this->session->table->search ?? [],
-                    'column' => $this->session->table->columns ?? [],
-                ];
+            $this->emitAsync("putUserData", ["table_template_{$this->resource}_{$hash}" => $template]);
+        }
 
-                $profile_controller->putUserData("table_template_{$this->resource}_{$hash}", $template);
+        if ( ! empty($this->_post['template_remove_' . $this->resource])) {
+            $template_id = $this->_post['template_remove_' . $this->resource];
+            $hash        = $this->getUniqueHash();
+            $template    = $this->emit("getUserData", ["table_template_{$this->resource}_{$hash}"]);
+            $template    = $template ?: [];
+
+            if (isset($template[$template_id])) {
+                unset($template[$template_id]);
+                $this->emitAsync("putUserData", ["table_template_{$this->resource}_{$hash}" => $template]);
             }
         }
 
-        if ( ! empty($_POST['template_remove_' . $this->resource])) {
-            if ($profile_controller = $this->getProfileController()) {
-                $template_id = $_POST['template_remove_' . $this->resource];
-                $hash        = $this->getUniqueHash();
-                $template    = $profile_controller->getUserData("table_template_{$this->resource}_{$hash}");
-                $template    = $template ?: [];
+        if ( ! empty($this->_post['template_select_' . $this->resource])) {
+            $template_id = $this->_post['template_select_' . $this->resource];
+            $hash        = $this->getUniqueHash();
 
+            $template = $this->emit("getUserData", ["table_template_{$this->resource}_{$hash}"]);
+            $template = $template ?: [];
 
-                if (isset($template[$template_id])) {
-                    unset($template[$template_id]);
-                    $profile_controller->putUserData("table_template_{$this->resource}_{$hash}", $template);
-                }
-            }
-        }
-
-        if ( ! empty($_POST['template_select_' . $this->resource])) {
-            if ($profile_controller = $this->getProfileController()) {
-                $template_id = $_POST['template_select_' . $this->resource];
-                $hash        = $this->getUniqueHash();
-
-                $template = $profile_controller->getUserData("table_template_{$this->resource}_{$hash}");
-                $template = $template ?: [];
-
-                if (isset($template[$template_id])) {
-                    $this->session->table->search  = $template[$template_id]['search'];
-                    $this->session->table->columns = $template[$template_id]['column'];
-                }
+            if (isset($template[$template_id])) {
+                $this->session->table->search  = $template[$template_id]['search'];
+                $this->session->table->columns = $template[$template_id]['column'];
+                $this->session->table->order      = $template[$template_id]['order'] ?? '';
+                $this->session->table->order_type = $template[$template_id]['order_type'] ?? '';
             }
         }
 
@@ -1196,34 +1092,6 @@ abstract class Table extends Acl {
         $this->locutions[$locution] = $text;
     }
 
-
-    /**
-     * Получение контроллера профиля
-     * @return \ModProfileController|null
-     * @throws Exception
-     * @throws \Exception
-     */
-    private function getProfileController(): ?\ModProfileController {
-
-        if ($this->isModuleInstalled('profile')) {
-            $profile_location = $this->getModuleLocation('profile');
-
-            if (!file_exists("$profile_location/ModProfileController.php")) return null;
-
-            if (file_exists("$profile_location/vendor/autoload.php")) {
-                require_once "$profile_location/vendor/autoload.php";
-            }
-
-            require_once "$profile_location/ModProfileController.php";
-
-            return new \ModProfileController();
-
-        } else {
-            return null;
-        }
-    }
-
-
     /**
      * Получение текущего состояния таблицы из базы
      * @return array
@@ -1232,19 +1100,14 @@ abstract class Table extends Acl {
     private function getTableState(): array {
 
         $table_state = [];
-
-        if ($profile_controller = $this->getProfileController()) {
-            $hash         = $this->getUniqueHash();
-            $profile_data = $profile_controller->getUserData("table_state_{$this->resource}_{$hash}");
-
-            if ($profile_data && is_array($profile_data)) {
-                $table_state = $profile_data;
-            }
+        $hash         = $this->getUniqueHash();
+        $profile_data = $this->emit("getUserData", ["table_state_{$this->resource}_{$hash}"]);
+        if ($profile_data && is_array($profile_data)) {
+            $table_state = $profile_data;
         }
 
         return $table_state;
     }
-
 
 
     /**
@@ -1254,8 +1117,6 @@ abstract class Table extends Acl {
      * @throws \Zend_Db_Adapter_Exception
      */
     protected function saveTableState(): void {
-
-        if ($profile_controller = $this->getProfileController()) {
 
             $table = [];
 
@@ -1291,10 +1152,10 @@ abstract class Table extends Acl {
                 $table['order']      = $order;
                 $table['order_type'] = $order_type;
             }
-
-            $hash = $this->getUniqueHash();
-            $profile_controller->putUserData("table_state_{$this->resource}_{$hash}", $table);
-        }
+            if ($table) {
+                $hash = $this->getUniqueHash();
+                $this->emitAsync("putUserData", ["table_state_{$this->resource}_{$hash}" => $table]);
+            }
     }
 
 
@@ -1375,5 +1236,174 @@ abstract class Table extends Acl {
             'start' => $date_start,
             'end'   => $date_end
         ];
+    }
+
+
+    /**
+     * @return void
+     */
+    private function init(): void {
+
+        $this->current_page = isset($this->_get["_page_{$this->resource}"]) && $this->_get["_page_{$this->resource}"] > 0
+            ? (int)$this->_get["_page_{$this->resource}"]
+            : 1;
+
+        // SEARCH
+        if ( ! empty($this->_post['search']) && ! empty($this->_post['search'][$this->resource])) {
+            $this->clearSearch();
+            foreach ($this->_post['search'][$this->resource] as $nmbr_field => $search_value) {
+                if (is_array($search_value)) {
+                    $isset_value = false;
+                    foreach ($search_value as $search_item) {
+                        if ($search_item || $search_item === 0) {
+
+                            $isset_value = true;
+                            break;
+                        }
+                    }
+
+                    if ( ! $isset_value) {
+                        $search_value = null;
+                    }
+                }
+
+                $this->setSearch($nmbr_field, $search_value);
+            }
+
+            unset($this->_post['search'][$this->resource]);
+        }
+        if ( ! empty($this->_post['search_clear_' . $this->resource])) {
+            $this->clearSearch();
+        }
+
+        // FILTER
+        if ( ! empty($this->_post['filter']) && ! empty($this->_post['filter'][$this->resource])) {
+            $all_empty = true;
+            foreach ($this->_post['filter'][$this->resource] as $filter) {
+                if ($filter !== '') {
+                    $all_empty = false;
+                    break;
+                }
+            }
+            if ($all_empty) {
+                $this->clearFilter();
+            } else {
+                foreach ($this->_post['filter'][$this->resource] as $nmbr_field => $filter_value) {
+                    if (is_array($filter_value)) {
+                        $isset_value = false;
+                        foreach ($filter_value as $filter_item) {
+                            if ($filter_item) {
+                                $isset_value = true;
+                                break;
+                            }
+                        }
+
+                        if ( ! $isset_value) {
+                            $filter_value = null;
+                        }
+                    }
+
+                    $this->setFilter($nmbr_field, $filter_value);
+                }
+            }
+
+            unset($this->_post['filter'][$this->resource]);
+        }
+        if ( ! empty($this->_post['filter_clear_' . $this->resource])) {
+            $this->clearFilter();
+        }
+
+
+        // RECORDS PER PAGE
+        if (isset($this->_post["count_{$this->resource}"])) {
+            $this->session->table->records_per_page = abs((int)$this->_post["count_{$this->resource}"]);
+            $this->is_update_state = true;
+        }
+
+        // COLUMNS
+        if (isset($this->_post["columns_{$this->resource}"]) && is_array($this->_post["columns_{$this->resource}"])) {
+            $columns = $this->_post["columns_{$this->resource}"];
+            unset($this->_post['columns_' . $this->resource]);
+
+            $this->session->table->columns = [];
+
+            if ( ! empty($columns)) {
+                foreach ($columns as $column) {
+                    if (is_string($column)) {
+                        $this->session->table->columns[$column] = true;
+                        $this->is_update_state                  = true;
+                    }
+                }
+            }
+        }
+
+        if (isset($this->session->table->records_per_page) && $this->session->table->records_per_page >= 0) {
+            $this->records_per_page = $this->session->table->records_per_page;
+            $this->records_per_page = $this->records_per_page === 0
+                ? 1000000000
+                : $this->records_per_page;
+
+            $this->is_update_state = true;
+        }
+
+        // ORDERING
+        if ( ! empty($this->_post['order_' . $this->resource])) {
+            $order = $this->_post['order_' . $this->resource];
+            unset($this->_post['order_' . $this->resource]);
+
+            if (empty($this->session->table->order)) {
+                $this->session->table->order      = $order;
+                $this->session->table->order_type = "asc";
+                $this->is_update_state            = true;
+
+            } else {
+                if ($order == $this->session->table->order) {
+                    if ($this->session->table->order_type == "asc") {
+                        $this->session->table->order_type = "desc";
+                        $this->is_update_state            = true;
+
+                    } elseif ($this->session->table->order_type == "desc") {
+                        $this->session->table->order      = "";
+                        $this->session->table->order_type = "";
+                        $this->is_update_state            = true;
+
+                    } elseif ($this->session->table->order_type == "") {
+                        $this->session->table->order_type = "asc";
+                        $this->is_update_state            = true;
+                    }
+
+                } else {
+                    $this->session->table->order      = $order;
+                    $this->session->table->order_type = "asc";
+                    $this->is_update_state            = true;
+                }
+            }
+        }
+
+        // ORDERING CLEAR
+        if ( ! empty($this->_post['order_clear_' . $this->resource])) {
+            unset($this->_post['order_clear_' . $this->resource]);
+
+            if ( ! empty($this->session->table->order)) {
+                $this->session->table->order      = "";
+                $this->session->table->order_type = "";
+                $this->is_update_state            = true;
+            }
+        }
+    }
+
+
+    /**
+     * Удаляет строку с данными, иногда это нужно
+     * @param int $row_key
+     * @return bool
+     */
+    public function deleteRow(int $row_key): bool {
+
+        if (isset($this->data_rows[$row_key])) {
+            unset($this->data_rows[$row_key]);
+            return true;
+        }
+        return false;
     }
 }

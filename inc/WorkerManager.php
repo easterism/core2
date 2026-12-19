@@ -200,6 +200,7 @@ class WorkerManager {
      * Function/Class prefix
      */
     protected $prefix = "";
+    protected $_mods = [];
 
     private $_log = "";
 
@@ -430,7 +431,11 @@ class WorkerManager {
         catch (\Exception $e) {
             $this->show_help($e->getMessage());
         }
-        
+        $db = new Db();
+        $select = $db->dataModules->select()->where("visible='Y'");
+        $this->_mods = $db->dataModules->fetchAll($select);
+        unset($db);
+
         /**
          * command line opts always override config file
          */
@@ -729,12 +734,10 @@ class WorkerManager {
                 }
             }
         }
+        //echo "<PRE>";print_r($this->functions);echo "</PRE>";die;
         if (isset($this->functions['Workhorse'])) {
-            $db = new Db();
-            $select = $db->dataModules->select()->where("visible='Y'");
-            $mods = $db->dataModules->fetchAll($select);
 
-            foreach ($mods as $k => $data) {
+            foreach ($this->_mods as $k => $data) {
                 if ($data['is_system'] === "Y") {
                     $location = __DIR__ . "/../mod/{$data['module_id']}/v{$data['version']}";
                 } else {
@@ -745,7 +748,8 @@ class WorkerManager {
                 if (!isset($this->functions[$name])) {
                     $worker = realpath($location) . "/{$name}.php";
                     if (file_exists($worker)) {
-                        $co = !empty($this->functions[$name]["count"]) ? $this->functions[$name]["count"] : 2;
+                        $co = !empty($this->config['functions'][$name]['dedicated_count']) ? (int)$this->config['functions'][$name]['dedicated_count'] : 2;
+                        if ($co > 100) $co = 50; //страховка
                         $this->functions[$name] = [
                             'name'  => 'Workhorse',
                             'count' => $co,
@@ -757,6 +761,7 @@ class WorkerManager {
                     }
                 }
             }
+            unset($db);
             unset($this->functions['Workhorse']);
         }
 
@@ -1334,7 +1339,7 @@ class WorkerManager {
             }
 
             // Читаем данные от сервера
-            $data = fread($worker, 20480);
+            $data = fread($worker, 8192); //в буферизированном выводе всеравно только 1448
 
 //            echo "Received data: " . bin2hex($data) . "\n"; // Вывод сырых данных для отладки
 
@@ -1372,23 +1377,27 @@ class WorkerManager {
                             }
                             if (!str_ends_with($payload, "}|")) {
                                 //забрали не все занные
-                                echo "EXTRA $job\n";
+                                echo "EXTRA $job\n Length " . strlen($data) . " end with ..." . substr($payload, -20) . "\n";
                                 $this->toLog("EXTRA data for job $job", self::LOG_LEVEL_WORKER_INFO);
-                                $request = "\0REQ" . // Магическое число (запрос)
-                                    //pack('N', 9) . //GRAB_JOB
-                                    pack('N', 30) . //GRAB_JOB_UNIQ
-                                    pack('N', 0);
-                                $send = fwrite($worker, $request);
-                                if (!$send) {
-                                    break;
-                                }
+//                                $request = "\0REQ" . // Магическое число (запрос)
+//                                    //pack('N', 9) . //GRAB_JOB
+//                                    pack('N', 30) . //GRAB_JOB_UNIQ
+//                                    pack('N', 0);
+//                                $send = fwrite($worker, $request);
+//                                if (!$send) {
+//                                    break;
+//                                }
                                 // Читаем данные от сервера
-                                $data = fread($worker, 20480);
-                                if ($data === false) {
+                                $data_extra = fread($worker, 8192);
+                                if ($data_extra === false) {
                                     echo "Error reading from server\n";
                                     break;
                                 }
-                                $payload .= $data;
+                                $payload .= $data_extra;
+                                echo "EXTRA DATA: Length " . strlen($data_extra) . ", payload length: " . strlen($payload) . "\n";
+                            }
+                            if (!str_ends_with($payload, "}|")) {
+                                //сообщение больше размера двух буферов!
                             }
 
                             $json = preg_replace('/[[:cntrl:]]/', '', substr($payload, 0, -1));
@@ -1439,7 +1448,7 @@ class WorkerManager {
                                     $job . "\0" .
                                     $msg;
                                 fwrite($worker, $request);
-                                echo "Worker FAILED job: $job with exception: $msg \n\n" . strlen($data) . "\n\n$function\n\n$json\n\n";
+                                echo "Worker FAILED job: $job with JSON error: $msg \n\n" . "\n\n$function\n\n$json\n\n";
                                 $this->toLog("Worker FAILED job: $job with exception: $msg", self::LOG_LEVEL_WORKER_INFO);
                             }
                         }
@@ -1450,7 +1459,7 @@ class WorkerManager {
                                 pack('N', strlen($job)) .
                                 $job;
                             fwrite($worker, $request);
-                            echo "Function FAILED: $body \n";
+//                            echo "Function FAILED: $body \n";
                             $this->toLog("Function FAILED: $function", self::LOG_LEVEL_WORKER_INFO);
                         }
                     } else {
@@ -1460,7 +1469,7 @@ class WorkerManager {
                             pack('N', strlen($job)) .
                             $job;
                         fwrite($worker, $request);
-                        echo "Worker TYPE: $type FAILED job: $job \n";
+//                        echo "Worker TYPE: $type FAILED job: $job \n";
                         $this->toLog("Worker TYPE $type FAILED: $data", self::LOG_LEVEL_WORKER_INFO);
                     }
 
@@ -1480,7 +1489,7 @@ class WorkerManager {
             }
             else {
                 if ($data) {
-                    echo "Server FAILED job: $data \n";
+                    echo "Server FAILED job: $data \n\n";
                     $this->toLog("Server FAILED job: $data", self::LOG_LEVEL_WORKER_INFO);
                 }
             }
@@ -1557,9 +1566,9 @@ class WorkerManager {
             $errfile = $error["file"];
             $errline = $error["line"];
             $errstr  = $error["message"];
-            $trace   = print_r(debug_backtrace(), true);
+            //$trace   = print_r(debug_backtrace(), true);
             if ($this->verbose == self::LOG_LEVEL_DEBUG) echo $errstr . chr(10);
-            $this->toLog($errstr . chr(10) . $trace, self::LOG_LEVEL_PROC_INFO);
+            $this->toLog($errstr . chr(10), self::LOG_LEVEL_PROC_INFO);
         }
     }
 }

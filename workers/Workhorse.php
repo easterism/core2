@@ -14,9 +14,11 @@ class Workhorse extends \Common
 
     public function __construct(?array $params)
     {
-        $this->module = strtolower($params['mod']);
-        $this->_location = dirname($params['path']);
-        Registry::set('context', [$this->module]);
+        if ($params) {
+            $this->module = strtolower($params['mod']);
+            $this->_location = dirname($params['path']);
+            Registry::set('context', [$this->module]);
+        }
         parent::__construct();
     }
 
@@ -38,7 +40,13 @@ class Workhorse extends \Common
             define("DOC_PATH", substr(DOC_ROOT, strlen(rtrim($_SERVER['DOCUMENT_ROOT'], '/'))) ? : '/');
         }
 
-        $in_job = $this->db->fetchRow("SELECT 1 FROM core_worker_jobs WHERE id=? AND status != 'finish'", $id);
+        try {
+            $in_job = $this->db->fetchRow("SELECT 1 FROM core_worker_jobs WHERE id=? AND status != 'finish'", $id);
+        } catch (\Throwable $e) {
+            $log[] = "Job {$job->handle()} " . $e->getMessage();
+            Registry::set("db|admin", null);
+            $in_job = $this->db->fetchRow("SELECT 1 FROM core_worker_jobs WHERE id=? AND status != 'finish'", $id);
+        }
         if ($in_job) {
             //задача уже обрабатывается
             $log[] = "Job {$job->handle()} already in progress";
@@ -53,6 +61,7 @@ class Workhorse extends \Common
             'handler' => $handler,
             'status' => 'start',
             'executor' => "Mod{$this->module}Worker->$action",
+            'payload' => json_encode($workload->payload),
         ];
         $this->db->insert("core_worker_jobs", $data);
 
@@ -75,6 +84,7 @@ class Workhorse extends \Common
             $log[] = "Finish $action in context " . $this->module;
         } catch (\Exception $e) {
             $error = $e->getMessage();
+            $error .= $e->getTraceAsString();
         }
         $job->sendStatus(100, 100);
 

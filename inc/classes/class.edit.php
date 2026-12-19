@@ -447,8 +447,6 @@ class editTable extends initEdit {
             $this->save('save.php');
         }
 
-		$authNamespace = new SessionContainer('Auth');
-
         if (is_array($this->SQL)) {
 			$arr = $this->SQL;
 			$current = current($arr);
@@ -534,9 +532,12 @@ class editTable extends initEdit {
                         // Если у пользователя есть доступ на чтение = 'all', то почему нельзя показывать форму в виде $this->readOnly = true;
 						$this->noAccess();
 						return;
-					} elseif ($authNamespace->NAME !== $res['author']) {
-						$this->readOnly = true;
-					}
+					} else {
+                        $authNamespace = new SessionContainer('Auth');
+                        if ($authNamespace->NAME !== $res['author']) {
+                            $this->readOnly = true;
+                        }
+                    }
 				}
 			}
 		}
@@ -560,7 +561,8 @@ class editTable extends initEdit {
 								$funcName = substr($funcName[0], 6);
                                 $action = "index.php?" . $_SERVER['QUERY_STRING'];
                                 if ($this->action) $action = $this->action;
-								$func[$k] = "xajax.config['requestURI']='$action';xajax_post('$funcName', '', " . substr($fu, strpos($fu, '(', 1) + 1, -1) . ")";
+                                $action = addslashes($action);
+                                $func[$k] = "xajax.config['requestURI']='$action';xajax_post('$funcName', '', " . substr($fu, strpos($fu, '(', 1) + 1, -1) . ")";
 							}
 						}
 						$onsubmit .= implode(";", $func) . ";return;";
@@ -881,7 +883,7 @@ class editTable extends initEdit {
                         }
 						elseif ($value['type'] == self::TYPE_SWITCH) {
                             if ($this->readOnly || in_array($field, $this->read_only_fields)) {
-                                $controlGroups[$cellId]['html'][$key] .= $value['default'] == 'Y' ? $this->_('да') : $this->_('нет');
+                                $controlGroups[$cellId]['html'][$key] .= $value['default'] == 'Y' ? $this->translate->tr('да') : $this->translate->tr('нет');
 
                             } else {
                                 $color   = ! empty($value['in']['color']) ? "color-{$value['in']['color']}" : 'color-primary';
@@ -1424,7 +1426,7 @@ class editTable extends initEdit {
                                 if (is_array($value['in']) && ! empty($value['in']['all_checked'])) {
                                     $controlGroups[$cellId]['html'][$key] .=
                                         "<div><label class=\"edit-checkbox2\">" .
-                                            "<input type=\"checkbox\" onchange=\"edit.checkboxAll(this, '{$field}')\"/> " . $this->_('Все') .
+                                            "<input type=\"checkbox\" onchange=\"edit.checkboxAll(this, '{$field}')\"/> " . $this->translate->tr('Все') .
                                         "</label></div>";
                                 }
 
@@ -1508,7 +1510,7 @@ class editTable extends initEdit {
                                 $controlGroups[$cellId]['html'][$key] .= "<select id=\"" . $fieldId . "\" name=\"control[$field]" . ($value['type'] == 'multilist' ? '[]" multiple="multiple"' : '"') . " {$attrs}>";
                                 $group                                = "";
                                 foreach ($temp as $row) {
-                                    if (( ! isset($row[2]) || ! $row[2]) && ! is_array($row[1])) {
+                                    if (( ! isset($row[2]) || ! $row[2]) && $row[1] && ! is_array($row[1])) {
                                         $temp2  = explode(":::", $row[1]);
                                         $row[2] = isset($temp2[1]) ? $temp2[1] : '';
                                         $row[1] = $temp2[0];
@@ -1640,12 +1642,12 @@ class editTable extends initEdit {
                                     if (is_array($options_value)) {
                                         foreach ($options_value as $options_value_id => $options_value_title) {
 
-                                            if ( ! empty($options_value_title['value']) &&
-                                                 in_array($options_value_title['value'], $value['default'])
-                                            ) {
-                                                $options_out[] = $options_value_title['title'] ?? '';
+                                            if ( ! empty($options_value_title['value'])) {
+                                                if (in_array($options_value_title['value'], $value['default'])) {
+                                                    $options_out[] = $options_value_title['title'] ?? '';
+                                                }
 
-                                            } elseif (in_array($options_value_id, $value['default'])) {
+                                            } elseif (in_array($options_value_id, $value['default']) && is_string($options_value_title)) {
                                                 $options_out[] = $options_value_title;
                                             }
                                         }
@@ -1922,14 +1924,16 @@ class editTable extends initEdit {
                                     foreach ($datasets as $dataset) {
 
                                         foreach ($item_fields as $item_field) {
-                                            if ($item_field['type'] == 'hidden') {
+                                            if ( ! empty($item_field['type']) && $item_field['type'] == 'hidden') {
                                                 continue;
                                             }
 
                                             $field_value = '';
 
                                             if ( ! empty($dataset) && isset($dataset[$item_field['code']])) {
-                                                $field_value = is_string($dataset[$item_field['code']]) || is_numeric($dataset[$item_field['code']])
+                                                $field_value = is_string($dataset[$item_field['code']]) ||
+                                                               is_numeric($dataset[$item_field['code']]) ||
+                                                               is_array($dataset[$item_field['code']])
                                                     ? $dataset[$item_field['code']]
                                                     : '';
                                             }
@@ -1940,11 +1944,20 @@ class editTable extends initEdit {
                                                 $type_name = 'text';
                                             }
 
-                                            if ($type_name == 'select') {
-                                                $field_value = $item_field['options'][$field_value] ?? $field_value;
+                                            if (in_array($type_name, ['select', 'select2'])) {
+                                                if (is_array($field_value)) {
+                                                    $field_value_result = [];
 
-                                            } elseif ($type_name == 'select2') {
-                                                $field_value = $item_field['options'][$field_value] ?? $field_value;
+                                                    foreach ($field_value as $field_value_item) {
+                                                        if (is_string($field_value_item) || is_numeric($field_value_item)) {
+                                                            $field_value_result[] = $item_field['options'][$field_value_item];
+                                                        }
+                                                    }
+                                                    $field_value = implode(', ', $field_value_result);
+
+                                                } else {
+                                                    $field_value = $item_field['options'][$field_value] ?? $field_value;
+                                                }
 
                                             }  elseif ($type_name == 'date') {
                                                 $field_value = $field_value ? date('d.m.Y', strtotime($field_value)) : '';
@@ -2015,7 +2028,9 @@ class editTable extends initEdit {
                                             $field_value = '';
 
                                             if ( ! empty($dataset) && isset($dataset[$item_field['code']])) {
-                                                $field_value = is_string($dataset[$item_field['code']]) || is_numeric($dataset[$item_field['code']])
+                                                $field_value = is_string($dataset[$item_field['code']]) ||
+                                                               is_numeric($dataset[$item_field['code']]) ||
+                                                               is_array($dataset[$item_field['code']])
                                                     ? $dataset[$item_field['code']]
                                                     : '';
                                             }
@@ -2034,9 +2049,13 @@ class editTable extends initEdit {
                                             if (($type_name == 'select' || $type_name == 'select2') && ! empty($item_field['options'])) {
 
                                                 foreach ($item_field['options'] as $option) {
+                                                    $is_selected = is_array($field_value)
+                                                        ? in_array($option['val'], $field_value)
+                                                        : $option['val'] == $field_value;
+
                                                     $tpl->item->field->{"field_{$type_name}"}->option->assign('[VALUE]', $option['val']);
                                                     $tpl->item->field->{"field_{$type_name}"}->option->assign('[TITLE]', $option['title']);
-                                                    $tpl->item->field->{"field_{$type_name}"}->option->assign('[SELECTED]', $option['val'] == $field_value ? 'selected="selected"' : '');
+                                                    $tpl->item->field->{"field_{$type_name}"}->option->assign('[SELECTED]', $is_selected ? 'selected="selected"' : '');
                                                     $tpl->item->field->{"field_{$type_name}"}->option->reassign();
                                                 }
                                             }
@@ -2048,7 +2067,7 @@ class editTable extends initEdit {
                                             $tpl->item->field->{"field_{$type_name}"}->assign('[FIELD]',      $field);
                                             $tpl->item->field->{"field_{$type_name}"}->assign('[NUM]',        $num);
                                             $tpl->item->field->{"field_{$type_name}"}->assign('[CODE]',       $item_field['code']);
-                                            $tpl->item->field->{"field_{$type_name}"}->assign('[VALUE]',      $field_value);
+                                            $tpl->item->field->{"field_{$type_name}"}->assign('[VALUE]',      is_array($field_value) ? '' : $field_value);
                                             $tpl->item->field->{"field_{$type_name}"}->assign('[ATTRIBUTES]', $field_attributes);
                                             $tpl->item->field->reassign();
                                         }
@@ -2179,6 +2198,9 @@ class editTable extends initEdit {
 									if ( ! empty($value['in']['maxFileSize'])) {
 										$options['maxFileSize'] = $value['in']['maxFileSize'];
 									}
+									if ( ! empty($value['in']['limitConcurrentUploads'])) {
+										$options['limitConcurrentUploads'] = $value['in']['limitConcurrentUploads'];
+									}
 									if ( ! empty($value['in']['acceptFileTypes'])) {
 										$ft = str_replace(",", "|", $value['in']['acceptFileTypes']);
 										$options['acceptFileTypes'] = "_FT_";
@@ -2187,11 +2209,14 @@ class editTable extends initEdit {
                                 $max_filesize_human = Tool::formatSizeHuman($options['maxFileSize']);
 
 								$un = $fieldId;
+                                $theme_root    = defined('DOC_ROOT') ? DOC_ROOT . self::THEME_HTML : '';
+                                $native_upload = $theme_root && is_file($theme_root . '/js/core2.upload.js');
                                 $tpl = new \Templater3($this->tpl_control['files']);
                                 if ($xfile == 'xfiles') {
                                     $tpl->touchBlock('xfiles');
                                     $tpl->assign("{S}", "ы");
                                     $tpl->assign('files[]"', 'files[]" multiple');
+                                    $this->scripts['xfiles_camera'] = true;
                                 } else {
                                     $tpl->assign("{S}", "");
                                 }
@@ -2201,9 +2226,32 @@ class editTable extends initEdit {
 
 								$controlGroups[$cellId]['html'][$key] .= '<input type="hidden" id="' . $fieldId . '" name="control[files|' . $field . ']"/>
 									<input type="hidden" id="' . $fieldId . '_del" name="control[filesdel|' . $field . ']"/>
-									<div id="fileupload-' . $un . '">' .
+									<div id="fileupload-' . $un . '"' . ($xfile === 'xfiles' ? ' data-core2-camera="1"' . (!empty($options['autoUpload']) ? ' data-core2-camera-auto="1"' : '') : '') . '>' .
                                         $tpl->render() .
                                     '</div>';
+
+                                if ($native_upload) {
+                                    $this->scripts['upload_native'] = true;
+
+                                    $upload_options = [
+                                        'container'         => 'fileupload-' . $un,
+                                        'un'                => $un,
+                                        'fieldId'           => $fieldId,
+                                        'multiple'          => ($xfile === 'xfiles'),
+                                        'autoUpload'        => ! empty($options['autoUpload']),
+                                        'maxFileSize'       => (int)$options['maxFileSize'],
+                                        'maxFileSizeHuman'  => $max_filesize_human,
+                                        'acceptFileTypes'   => $ft,
+                                        'idHash'            => ! empty($options['id_hash']),
+                                        'uploadUrl'         => 'index.php?module=admin&loc=core&action=upload',
+                                        'filesUrl'          => "index.php?module={$module}&action={$action}&filehandler={$this->table}&listid={$refid}&f={$field}",
+                                        'submitSelector'    => '#' . $this->main_table_id . '_mainform > div.buttons-container > div.buttons-area > input[type="submit"]',
+                                    ];
+
+                                    $controlGroups[$cellId]['html'][$key] .= '<script>Core2Upload.init(' .
+                                        json_encode($upload_options, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) .
+                                    ');</script>';
+                                } else {
                                 $tpl = new \Templater3($this->tpl_control['xfile_upload']);
                                 $controlGroups[$cellId]['html'][$key] .= '
                                     <!-- The template to display files available for upload -->
@@ -2303,11 +2351,13 @@ if ( ! empty($ft)) {
         $('#fileupload-{$un}').bind('fileuploadadd', function (e, data) {
             var acceptFileTypes = /\.($ft)$/i;
 			var fileName        = data.originalFiles[0].name || data.originalFiles[0].fileName;
+			var needTypes       = '$ft'.split('|').join(', ');		
+			
 			if (!acceptFileTypes.test(fileName)) {
 			    if ($(this).find('.files > tr').length <= 0) {
 				    $('#fileupload-$fieldId div.fileupload-buttonbar button.start').addClass('hide');
 				}
-				alert('Файл \"' + fileName + '\" имеет некорректное расширение.');
+				alert('Файл \"' + fileName + '\" имеет некорректное расширение. Доступные форматы: ' + needTypes);
 				return false;
 			}
         });
@@ -2355,6 +2405,7 @@ $controlGroups[$cellId]['html'][$key] .= "
 });
 </script>";
 
+                                }
 							}
 						}
 						elseif ($value['type'] == 'modal') {
@@ -2423,42 +2474,68 @@ $controlGroups[$cellId]['html'][$key] .= "
 			}
 
             if ($this->scripts) {
-                if (isset($this->scripts['date2'])) {
-                    Tool::printJs("core2/js/control_datepicker.js", true);
-                }
-                if (isset($this->scripts['datetime2'])) {
-                    Tool::printJs("core2/js/control_datetimepicker.js", true);
+                $theme_root = defined('DOC_ROOT') ? DOC_ROOT . self::THEME_HTML : '';
+
+                if (isset($this->scripts['date2']) || isset($this->scripts['datetime2'])) {
+                    if ($theme_root && is_file($theme_root . "/js/control_datepicker.js")) {
+                        Tool::printJs(self::THEME_HTML . "/js/control_datepicker.js", true);
+                    } else {
+                        if (isset($this->scripts['date2'])) {
+                            Tool::printJs("core2/js/control_datepicker.js", true);
+                        }
+                        if (isset($this->scripts['datetime2'])) {
+                            Tool::printJs("core2/js/control_datetimepicker.js", true);
+                        }
+                    }
                 }
                 if (isset($this->scripts['color'])) {
-                    Tool::printCss(self::THEME_HTML . "/css/bootstrap-colorpicker.min.css");
-                    Tool::printJs(self::THEME_HTML . "/js/bootstrap-colorpicker.min.js", true);
+                    if ($theme_root && is_file($theme_root . "/js/bootstrap-colorpicker.min.js")) {
+                        Tool::printCss(self::THEME_HTML . "/css/bootstrap-colorpicker.min.css");
+                        Tool::printJs(self::THEME_HTML . "/js/bootstrap-colorpicker.min.js", true);
+                    }
                 }
                 if (isset($this->scripts['multiselect2']) ||
                     isset($this->scripts['select2']) ||
                     isset($this->scripts['tags'])
                 ) {
-                    Tool::printCss(self::THEME_HTML . "/css/select2.min.css");
-                    Tool::printCss(self::THEME_HTML . "/css/select2.bootstrap.css");
-                    Tool::printJs(self::THEME_HTML . "/js/select2.min.js", true);
-                    Tool::printJs(self::THEME_HTML . "/js/select2.ru.min.js", true);
+                    if ($theme_root && is_file($theme_root . "/js/select2.min.js")) {
+                        Tool::printCss(self::THEME_HTML . "/css/select2.min.css");
+                        Tool::printCss(self::THEME_HTML . "/css/select2.bootstrap.css");
+                        Tool::printJs(self::THEME_HTML . "/js/select2.min.js", true);
+                        Tool::printJs(self::THEME_HTML . "/js/select2.ru.min.js", true);
+                    }
                 }
                 if (isset($this->scripts['modal2'])) {
-                    Tool::printJs("core2/js/bootstrap.modal.min.js", true);
-                    Tool::printCss(self::THEME_HTML . "/css/bootstrap.modal.min.css");
+                    if ($theme_root && is_file($theme_root . "/css/bootstrap.modal.min.css")) {
+                        Tool::printJs("core2/js/bootstrap.modal.min.js", true);
+                        Tool::printCss(self::THEME_HTML . "/css/bootstrap.modal.min.css");
+                    }
                 }
                 if (isset($this->scripts['upload'])) {
-                    Tool::printCss(self::THEME_HTML . "/fileupload/jquery.fileupload.css");
-                    Tool::printCss(self::THEME_HTML . "/fileupload/jquery.fileupload-ui.css");
-                    Tool::printJs("core2/js/tmpl.min.js", true);
-                    Tool::printJs("core2/js/load-image.min.js", true);
-                    Tool::printJs("core2/vendor/belhard/jquery-file-upload/js/jquery.fileupload.js", true);
-                    Tool::printJs("core2/vendor/belhard/jquery-file-upload/js/jquery.iframe-transport.js", true);
-                    Tool::printJs("core2/vendor/belhard/jquery-file-upload/js/jquery.fileupload-process.js", true);
-                    Tool::printJs("core2/vendor/belhard/jquery-file-upload/js/jquery.fileupload-image.js", true);
-                    Tool::printJs("core2/vendor/belhard/jquery-file-upload/js/jquery.fileupload-audio.js", true);
-                    Tool::printJs("core2/vendor/belhard/jquery-file-upload/js/jquery.fileupload-video.js", true);
-                    Tool::printJs("core2/vendor/belhard/jquery-file-upload/js/jquery.fileupload-validate.js", true);
-                    Tool::printJs("core2/vendor/belhard/jquery-file-upload/js/jquery.fileupload-ui.js", true);
+                    if (isset($this->scripts['upload_native'])) {
+                        Tool::printJs(self::THEME_HTML . "/js/core2.upload.js", true);
+                    } else {
+                        Tool::printCss(self::THEME_HTML . "/fileupload/jquery.fileupload.css");
+                        Tool::printCss(self::THEME_HTML . "/fileupload/jquery.fileupload-ui.css");
+                        Tool::printJs("core2/js/tmpl.min.js", true);
+                        Tool::printJs("core2/js/load-image.min.js", true);
+                        Tool::printJs("core2/vendor/belhard/jquery-file-upload/js/jquery.fileupload.js", true);
+                        Tool::printJs("core2/vendor/belhard/jquery-file-upload/js/jquery.iframe-transport.js", true);
+                        Tool::printJs("core2/vendor/belhard/jquery-file-upload/js/jquery.fileupload-process.js", true);
+                        Tool::printJs("core2/vendor/belhard/jquery-file-upload/js/jquery.fileupload-image.js", true);
+                        Tool::printJs("core2/vendor/belhard/jquery-file-upload/js/jquery.fileupload-audio.js", true);
+                        Tool::printJs("core2/vendor/belhard/jquery-file-upload/js/jquery.fileupload-video.js", true);
+                        Tool::printJs("core2/vendor/belhard/jquery-file-upload/js/jquery.fileupload-validate.js", true);
+                        Tool::printJs("core2/vendor/belhard/jquery-file-upload/js/jquery.fileupload-ui.js", true);
+                    }
+                }
+                if (isset($this->scripts['xfiles_camera'])) {
+                    $camera_js = self::THEME_HTML . "/js/class.edit.camera.js";
+                    if (defined('DOC_ROOT') && is_file(DOC_ROOT . $camera_js)) {
+                        Tool::printJs($camera_js, true);
+                    } else {
+                        Tool::printJs("core2/js/class.edit.camera.js", true);
+                    }
                 }
                 if (isset($this->scripts['modal'])) {
                     Tool::printJs("core2/vendor/belhard/simplemodal/src/jquery.simplemodal.js", true);
@@ -2615,9 +2692,9 @@ $controlGroups[$cellId]['html'][$key] .= "
      * @param string|null $text
      * @return editTable
      */
-	public function addSuccessNotice(string $text = null): self {
+	public function addSuccessNotice(?string $text = null): self {
 
-        $text = $text ?: $this->_('Сохранено');
+        $text = $text ?: $this->translate->tr('Сохранено');
         $func = $this->sess_form_custom['save_success'] ?? '';
 
         $this->setSessFormField('save_success', "{$func};CoreUI.notice.create('{$text}')");

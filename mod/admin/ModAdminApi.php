@@ -18,11 +18,21 @@ class ModAdminApi extends CommonApi
         switch ($_SERVER['REQUEST_METHOD']) {
             case 'DELETE':
                 if (isset($params['_resource']) && isset($params['_field']) && isset($params['_value'])) {
-                    //это удаление из UI
+                    //// fallback для уствревших модулей при удалении из браузера
                     if (empty($params['_resource'])) throw new \Exception("Не удалось определить местоположение данных для удаления.");
+                    if (empty($params['_table'])) {
+                        $table = explode(".", $params['_field']);
+                        if (isset($table[1])) {
+                            $params['_table'] = $table[0];
+                            $params['_field'] = $table[1];
+                        }
+                    }
+                    if (empty($params['_table'])) {
+                        throw new \Exception("Не удалось определить таблицу для удаления.");
+                    }
                     if (empty($params['_field'])) throw new \Exception("Не удалось определить источник для удаления.");
                     if (empty($params['_value'])) throw new \Exception("Не удалось определить объекты для удаления.");
-                    return $this->indexDelete($params['_resource'], $params['_field'], explode(",", $params['_value']));
+                    return $this->indexDelete($params['_resource'], $params['_table'], $params['_field'], explode(",", $params['_value']));
                 }
                 //здесь друдие виды удаления
                 break;
@@ -154,6 +164,16 @@ class ModAdminApi extends CommonApi
         if (isset($params['_resource']) && isset($params['_field']) && isset($params['_value'])) {
             //это удаление из UI
             if (empty($params['_resource'])) throw new Exception("Не удалось определить местоположение данных для удаления.");
+            if (empty($params['_table'])) {
+                $table = explode(".", $params['_field']);
+                if (isset($table[1])) {
+                    $params['_table'] = $table[0];
+                    $params['_field'] = $table[1];
+                }
+            }
+            if (empty($params['_table'])) {
+                throw new \Exception("Не удалось определить таблицу для удаления.");
+            }
             if (empty($params['_field'])) throw new Exception("Не удалось определить источник для удаления.");
             if (empty($params['_value'])) throw new Exception("Не удалось определить объекты для удаления.");
             return explode(",", $params['_value']);
@@ -186,23 +206,26 @@ class ModAdminApi extends CommonApi
     }
 
     /**
-     * @param $data
-     * @return array|bool|string|void|null
+     * @param string $resource
+     * @param string $table
+     * @param string $field
+     * @param array  $values
+     * @return array|bool|string
      * @throws Exception
      */
-    private function indexDelete($resource, $field, array $values)
+    private function indexDelete(string $resource, string $table, string $field, array $values)
     {
         try {
-
-            [$table, $refid] = explode(".", $field);
-
-            if ( ! $table || ! $refid) {
+            if ( ! $table || ! $field) {
                 throw new RuntimeException("Не удалось определить параметры удаления!");
             }
             $admin      = false;
             if (strpos($table, 'core_') === 0) {
                 //удаление в таблицах ядра
-                if (!$this->auth->ADMIN) throw new RuntimeException("Доступ запрещен");
+                if ( ! $this->auth->ADMIN) {
+                    throw new RuntimeException("Доступ запрещен");
+                }
+
                 $admin = true;
             }
 
@@ -210,7 +233,9 @@ class ModAdminApi extends CommonApi
 //                $resource = explode('xxx', $resource);
                 //кастомное удаление само должно проверять права на удаление
                 $custom = $this->customDelete($resource, $values);
-                if ($custom) return $custom;
+                if ($custom) {
+                    return $custom;
+                }
             }
 
             $delete_all   = $this->checkAcl($resource, 'delete_all');
@@ -220,7 +245,7 @@ class ModAdminApi extends CommonApi
             if ($delete_owner && !$delete_all) {
                 $authorOnly = true;
             }
-            $is = $this->db->fetchAll("EXPLAIN `$table`");
+            $is = $this->db->fetchAll("EXPLAIN " . $this->db->quoteIdentifier($table));
 
             $nodelete = false;
             $noauthor = true;
@@ -253,7 +278,7 @@ class ModAdminApi extends CommonApi
         $this->db->beginTransaction();
         try {
             foreach ($values as $key) {
-                $where = array($this->db->quoteInto("`$refid` = ?", $key));
+                $where = array($this->db->quoteInto($this->db->quoteIdentifier($field) . " = ?", $key));
                 if ($authorOnly) {
                     $where[] = $this->db->quoteInto("author = ?", $auth->NAME);
                 }
@@ -261,7 +286,7 @@ class ModAdminApi extends CommonApi
                 else $this->db->delete($table, $where);
             }
             $this->db->commit();
-            $this->emit('delete', [$table . "." . $refid => $values]); //генерируем событие удаления для слушателей
+            $this->emit('delete', [$table . "." . $field => $values]); //генерируем событие удаления для слушателей
             return true;
         } catch (Exception $e) {
             $this->db->rollBack();
@@ -365,13 +390,18 @@ class ModAdminApi extends CommonApi
                 throw new RuntimeException("Не хватает данных для переключения");
             }
             $table = explode(".", $data['data']);
-            $refid = isset($table[1]) ? $table[1] : '';
-            $id    = isset($table[2]) ? $table[2] : '';
+            $refid = $table[1] ?? '';
+            $id    = $table[2] ?? '';
             $table = $table[0];
+            if ( ! preg_match('~^[a-zA-Z_][a-zA-Z0-9_]*$~', (string)$table) ||
+                 ! preg_match('~^[a-zA-Z_][a-zA-Z0-9_]*$~', (string)$refid)
+            ) {
+                throw new RuntimeException("Не удалось определить данные для переключения");
+            }
             $admin      = false;
             if (strpos($table, 'core_') === 0) {
                 //таблица ядра
-                if (!$this->auth->ADMIN) throw new RuntimeException("Доступ запрещен");
+                if (!$this->auth->ADMIN) throw new RuntimeException("Доступ запрещен", 403);
                 $admin = true;
             }
 
@@ -384,18 +414,21 @@ class ModAdminApi extends CommonApi
                 }
             }
 
+            if (!$admin) {
+                $edit_all   = $this->checkAcl($resource, 'edit_all');
+                $edit_owner = $this->checkAcl($resource, 'edit_owner');
+                if (!$edit_all && !$edit_owner) throw new RuntimeException("Изменение запрещено", 403);
+            }
 
-
-            preg_match('/[a-z|A-Z|0-9|_|-]+/', trim($table), $arr);
-            $table_name = $arr[0];
+            $table_name = $table;
             $is_active = $refid;
             if (!$id && !empty($data['value'])) {
                 $id = (int) $data['value'];
             }
-            $keys_list = $this->db->fetchRow("SELECT * FROM `{$table_name}` LIMIT 1");
+            $keys_list = $this->db->fetchRow("SELECT * FROM " . $this->db->quoteIdentifier($table_name) . " LIMIT 1");
             $keys = array_keys($keys_list);
             $key = $keys[0];
-            $where = $this->db->quoteInto($key . "= ?", $id);
+            $where = $this->db->quoteInto($this->db->quoteIdentifier($key) . "= ?", $id);
             $this->db->update($table_name, array($is_active => $data['is_active']), $where);
             //очистка кеша активности по всем записям таблицы
             // используется для core_modules
@@ -403,7 +436,7 @@ class ModAdminApi extends CommonApi
 
             return ['status' => "ok"];
         } catch (RuntimeException $e) {
-            throw new Exception($this->translate->tr($e->getMessage()), 400);
+            throw new Exception($this->translate->tr($e->getMessage()), $e->getCode() ?? 400);
         } catch (Exception $e) {
             return ['status' => $e->getMessage()];
         }

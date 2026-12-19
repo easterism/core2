@@ -201,6 +201,7 @@ class Data extends Table {
                         case 'date_one':
                         case 'radio':
                         case 'select':
+                        case 'select2':
                         case 'text_strict':
                             if ($row[$filter_field] != $filter_value) {
                                 unset($data[$key]);
@@ -209,7 +210,7 @@ class Data extends Table {
                             break;
 
                         case 'checkbox':
-                            if ( ! in_array('', $filter_value) && ! in_array($row[$filter_field], $filter_value)) {
+                            if (is_array($filter_value) && ! in_array('', $filter_value) && ! in_array($row[$filter_field], $filter_value)) {
                                 unset($data[$key]);
                                 continue 2;
                             }

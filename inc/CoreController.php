@@ -14,6 +14,7 @@ require_once __DIR__ . "/../mod/admin/classes/roles/Roles.php";
 require_once __DIR__ . "/../mod/admin/classes/enum/Enum.php";
 require_once __DIR__ . "/../mod/admin/classes/audit/Audit.php";
 require_once __DIR__ . "/../mod/admin/classes/monitoring/Monitoring.php";
+require_once 'classes/File.php';
 require_once 'classes/Panel.php';
 require_once 'classes/FileUploader.php';
 
@@ -101,7 +102,8 @@ class CoreController extends Common implements File {
             try {
                 switch ($_GET['data']) {
                     case 'clear_cache':
-                        $this->cache->clearByNamespace($this->cache->getOptions()->getNamespace());
+                        $ns = $this->cache->getOptions()->getNamespace();
+                        $this->cache->clearByNamespace($ns);
                         header('Content-type: application/json; charset="utf-8"');
                         return json_encode(['status' => 'success']);
                 }
@@ -858,9 +860,14 @@ class CoreController extends Common implements File {
             if ($tab->activeTab == 1) {
                 if ( ! empty($_GET['kick'])) {
                     $sess = $this->dataSession->find($_GET['kick'])->current();
-
                     if ($sess->sid) {
-                        $sess->logout_time  = new \Zend_Db_Expr('NOW()');
+                        $m = new Memcached();
+                        $m->addServer('localhost', 11211);
+                        $m->setOption(Memcached::OPT_CONNECT_TIMEOUT, 1000);
+                        $m->setOption(Memcached::OPT_BINARY_PROTOCOL, true);
+                        $cacheKey = 'kick_' . md5($_SERVER['SERVER_NAME'] . $sess->id);
+                        $m->set($cacheKey, 1, 900);
+
                         $sess->is_kicked_sw = 'Y';
                         $sess->save();
                     }
@@ -968,7 +975,7 @@ class CoreController extends Common implements File {
 	 * обработка запросов на содержимое файлов
 	 */
 	public function fileHandler($resource, $context, $table, $id) {
-		require_once 'classes/File.php';
+
 		$f = new Core2\File($resource);
 		if ($context == 'fileid') {
 			$f->handleFile($table, $id);
@@ -977,7 +984,7 @@ class CoreController extends Common implements File {
 		    if (!empty($_GET['size'])) {
 		        $f->setThumbSize($_GET['size']);
             }
-			$f->handleThumb($table, $id);
+			$f->handleThumb($table, (int)$id);
 		}
 		elseif ($context == 'tfile') {
 			$f->handleFileTemp($id);

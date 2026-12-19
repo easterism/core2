@@ -3,6 +3,7 @@ namespace Core2;
 
 require_once 'Templater3.php';
 require_once 'Tool.php';
+require_once 'Pwa.php';
 
 use Laminas\Session\Container as SessionContainer;
 use Exception;
@@ -10,9 +11,10 @@ use Templater3;
 
 /**
  * @property Model\Users              $dataUsers
+ * @property Model\UsersProfile              $dataUsersProfile
  * @property \ModWebserviceController $modWebservice
  */
-class Login extends \Common {
+class Login extends Db {
 
     private $system_name = '';
     private $favicon     = [];
@@ -29,76 +31,111 @@ class Login extends \Common {
 
         //-------------регистрация, аутентификация через форму------------------
         $uri = $route['module'];
-        parse_str($route['query'], $query);
+        $query = $route['query'];
+        if (!is_array($query)) {
+            $query = [];
+            if ($route['query']) {
+                parse_str($route['query'], $query);
+            }
+        }
         if (isset($query['core'])) {
             $uri = $query['core']; //FIXME DEPRECATED
         }
-        if ($uri == 'registration') {
-            $auth = $this->isModuleInstalled('auth');
-            if (!$auth) {
-                throw new Exception($this->_('Модуль регистрации не найден'), 404);
-            }
-            if (isset($auth['submodules']['registration']) && $auth['submodules']['registration']['visible'] !== 'Y') {
-                //субмдуль регистрациивыключен
-                throw new Exception($this->_('Регистрация недоступна'), 403);
-            }
-            $form_html = $this->modAuth->getPageRegistration();
-            $tpl    = new Templater3();
-            $tpl->setTemplate($form_html);
-            $html = str_replace('<!--index -->', $tpl->render(), $this->getIndex());
-            return $html;
-        }
-        elseif ($uri == 'registration_complete') {
-            $auth = $this->isModuleInstalled('auth');
-            if (!$auth) {
-                throw new Exception($this->_('Модуль регистрации не найден'), 404);
-            }
-            if (isset($auth['submodules']['restore']) && $auth['submodules']['restore']['visible'] !== 'Y') {
-                //субмдуль регистрациивыключен
-                throw new Exception($this->_('Регистрация недоступна'), 403);
-            }
-            if (!isset($query['key'])) {
-                //субмдуль регистрациивыключен
-                throw new Exception($this->_('Ключ не передан'), 400);
-            }
-            $form_html = $this->modAuth->getPageRegistrationComplete($query['key']);
-            $tpl  = new Templater3();
-            $tpl->setTemplate($form_html);
-            $html = str_replace('<!--index -->', $tpl->render(), $this->getIndex());
-            return $html;
-        }
-        elseif ($uri == 'restore') {
-            $auth = $this->isModuleInstalled('auth');
-            if (!$auth) {
-                throw new Exception($this->_('Модуль регистрации не найден'), 404);
-            }
-            if (isset($auth['submodules']['restore']) && $auth['submodules']['restore']['visible'] !== 'Y') {
-                //субмдуль регистрациивыключен
-                throw new Exception($this->_('Восстановление пароля недоступно'), 403);
-            }
-            $form_html = $this->modAuth->getPageRestore();
-            $tpl  = new Templater3();
-            $tpl->setTemplate($form_html);
-            $html = str_replace('<!--index -->', $tpl->render(), $this->getIndex());
-            return $html;
-        }
-        elseif ($uri == 'restore_complete') {
-            $auth = $this->isModuleInstalled('auth');
-            if (!$auth) {
-                throw new Exception($this->_('Модуль регистрации не найден'), 404);
-            }
-            if (isset($auth['submodules']['restore']) && $auth['submodules']['restore']['visible'] !== 'Y') {
-                //субмдуль регистрациивыключен
-                throw new Exception($this->_('Восстановление пароля недоступно'), 403);
-            }
-            $form_html = $this->modAuth->getPageRestoreComplete($query['key']);
-            $tpl  = new Templater3();
-            $tpl->setTemplate($form_html);
-            $html = str_replace('<!--index -->', $tpl->render(), $this->getIndex());
-            return $html;
-        }
-        else {
-            return $this->getPageLogin();
+
+        switch ($uri) {
+            case 'registration':
+                $auth = $this->isModuleInstalled('auth');
+                if (!$auth) {
+                    throw new Exception($this->translate->tr('Модуль регистрации не найден'), 404);
+                }
+                if (isset($auth['submodules']['registration']) && $auth['submodules']['registration']['visible'] !== 'Y') {
+                    //субмдуль регистрациивыключен
+                    throw new Exception($this->translate->tr('Регистрация недоступна'), 403);
+                }
+                $form_html = $this->modAuth->getPageRegistration();
+                $tpl    = new Templater3();
+                $tpl->setTemplate($form_html);
+                $html = str_replace('<!--index -->', $tpl->render(), $this->getIndex());
+                return $html;
+
+            case 'registration_complete':
+                $auth = $this->isModuleInstalled('auth');
+                if (!$auth) {
+                    throw new Exception($this->translate->tr('Модуль регистрации не найден'), 404);
+                }
+                if (isset($auth['submodules']['restore']) && $auth['submodules']['restore']['visible'] !== 'Y') {
+                    //субмдуль регистрациивыключен
+                    throw new Exception($this->translate->tr('Регистрация недоступна'), 403);
+                }
+                if (!isset($query['key'])) {
+                    //субмдуль регистрациивыключен
+                    throw new Exception($this->translate->tr('Ключ не передан'), 400);
+                }
+                $form_html = $this->modAuth->getPageRegistrationComplete($query['key']);
+                $tpl  = new Templater3();
+                $tpl->setTemplate($form_html);
+                $html = str_replace('<!--index -->', $tpl->render(), $this->getIndex());
+                return $html;
+
+            case 'restore':
+                $auth = $this->isModuleInstalled('auth');
+                if (!$auth) {
+                    throw new Exception($this->translate->tr('Модуль регистрации не найден'), 404);
+                }
+                if (isset($auth['submodules']['restore']) && $auth['submodules']['restore']['visible'] !== 'Y') {
+                    //субмдуль регистрациивыключен
+                    throw new Exception($this->translate->tr('Восстановление пароля недоступно'), 403);
+                }
+                $form_html = $this->modAuth->getPageRestore();
+                $tpl  = new Templater3();
+                $tpl->setTemplate($form_html);
+                $html = str_replace('<!--index -->', $tpl->render(), $this->getIndex());
+                return $html;
+
+            case 'restore_complete':
+                $auth = $this->isModuleInstalled('auth');
+                if (!$auth) {
+                    throw new Exception($this->translate->tr('Модуль регистрации не найден'), 404);
+                }
+                if (isset($auth['submodules']['restore']) && $auth['submodules']['restore']['visible'] !== 'Y') {
+                    //субмодуль регистрации выключен
+                    throw new Exception($this->translate->tr('Восстановление пароля недоступно'), 403);
+                }
+                $form_html = $this->modAuth->getPageRestoreComplete($query['key']);
+                $tpl = new Templater3();
+                $tpl->setTemplate($form_html);
+                $html = str_replace('<!--index -->', $tpl->render(), $this->getIndex());
+                return $html;
+
+            case 'change_pass':
+
+                $auth = $this->isModuleInstalled('auth');
+                if ( ! $auth) {
+                    throw new Exception($this->translate->tr('Модуль регистрации не найден'), 404);
+                }
+
+                if (isset($auth['submodules']['restore']) && $auth['submodules']['restore']['visible'] !== 'Y') {
+                    //субмдуль регистрациивыключен
+                    throw new Exception($this->translate->tr('Восстановление пароля недоступно'), 403);
+                }
+                    $error_message = '';
+                    if ( ! empty($_POST['password'])) {
+                        try {
+                            $this->setNewPass($_POST['password']);
+                            return json_encode(['status'  => 'success', 'message' => $this->translate->tr('Пароль успешно обновлён')]);
+                        } catch (Exception $e) {
+                             return json_encode(['status'  => 'error', 'error_message' => $e->getMessage()]);
+                        }
+                    }
+
+                    $form_html = $this->modAuth->getPageChangePass($error_message);
+                $tpl  = new Templater3();
+                $tpl->setTemplate($form_html);
+                $html = str_replace('<!--index -->', $tpl->render(), $this->getIndex());
+                return $html;
+
+            default:
+                return $this->getPageLogin();
         }
 
     }
@@ -111,19 +148,19 @@ class Login extends \Common {
      * @param string|null $return_url
      * @return array|string[]
      */
-    public function enter(string $login, string $password, string $return_url = null):array
+    public function enter(string $login, string $password, ?string $return_url = null):array
     {
         if (empty($login)) {
             return [
                 'status'  => 'error',
-                'error_message' => $this->_('Заполните логин')
+                'error_message' => $this->translate->tr('Заполните логин')
             ];
         }
 
         if (empty($password)) {
             return [
                 'status'  => 'error',
-                'error_message' => $this->_('Заполните пароль')
+                'error_message' => $this->translate->tr('Заполните пароль')
             ];
         }
 
@@ -140,11 +177,13 @@ class Login extends \Common {
 
                     $name        =  $_SERVER['HTTP_USER_AGENT'] ?? '';
                     $name        =  $name ?: "{$login}-" . crc32(uniqid());
-                    $token       = $this->modWebservice->webtokens()->createWebtoken($login, $name);
-                    $return_url .= parse_url($return_url, PHP_URL_QUERY)
-                        ? "&access_token={$token}"
-                        : "?access_token={$token}";
-
+                    $data = $this->apiWebservice->getJwtToken($name);
+                    if (!empty($data['token'])) {
+                        $token = $data['token'];
+                        $return_url .= parse_url($return_url, PHP_URL_QUERY)
+                            ? "&access_token={$token}"
+                            : "?access_token={$token}";
+                    }
                     return [
                         'status'     => 'success',
                         'return_url' => $return_url,
@@ -210,65 +249,63 @@ class Login extends \Common {
             $tpl->logo->assign('{logo}', $logo);
         }
         $danger = '';
-        if (!empty($this->config->session->cookie_secure)) {
-            //cookie работают только по HTTPS
-            $danger = $this->_("Вход возможен только по защищенному соединению.");
-        }
         $tpl->assign('{danger}', $danger);
         if ($auth = $this->isModuleInstalled('auth')) {
             if (isset($auth['submodules']['registration']) && $auth['submodules']['registration']['visible'] !== 'Y') {
-                //субмдуль регистрациивыключен
+                //субмдуль регистрации выключен
             }
             else {
-                $auth_config = $this->modAuth->moduleConfig->auth;
-                $reg_config = $this->modAuth->moduleConfig->registration;
-                $restore_config = $this->modAuth->moduleConfig->restore;
+                $auth_config = $this->modAuth?->moduleConfig?->auth;
+                $reg_config = $this->modAuth?->moduleConfig?->registration;
+                $restore_config = $this->modAuth?->moduleConfig?->restore;
 
-                if ($auth_config->ldap &&
-                    $auth_config->ldap->on
-                ) {
-                    $tpl->assign("id=\"gfhjkm", "id=\"gfhjkm\" data-ldap=\"1");
-                }
-
-                if ($auth_config->social) {
-                    if ($auth_config->social->fb &&
-                        $auth_config->social->fb->on &&
-                        $auth_config->social->fb->app_id &&
-                        $auth_config->social->fb->api_secret &&
-                        $auth_config->social->fb->redirect_url
+                if ($auth_config) {
+                    if ($auth_config->ldap &&
+                        $auth_config->ldap->on
                     ) {
-
-                        $tpl->social->fb->assign('[APP_ID]', $auth_config->social->fb->app_id);
-                        $tpl->social->fb->assign('[REDIRECT_URL]', $auth_config->social->fb->redirect_url);
+                        $tpl->assign("id=\"gfhjkm", "id=\"gfhjkm\" data-ldap=\"1");
                     }
 
-                    if ($auth_config->social->ok &&
-                        $auth_config->social->ok->on &&
-                        $auth_config->social->ok->app_id &&
-                        $auth_config->social->ok->public_key &&
-                        $auth_config->social->ok->secret_key &&
-                        $auth_config->social->ok->redirect_url
-                    ) {
+                    if ($auth_config->social) {
+                        if ($auth_config->social->fb &&
+                            $auth_config->social->fb->on &&
+                            $auth_config->social->fb->app_id &&
+                            $auth_config->social->fb->api_secret &&
+                            $auth_config->social->fb->redirect_url
+                        ) {
 
-                        $tpl->social->ok->assign('[APP_ID]', $auth_config->social->ok->app_id);
-                        $tpl->social->ok->assign('[REDIRECT_URL]', $auth_config->social->ok->redirect_url);
-                    }
+                            $tpl->social->fb->assign('[APP_ID]', $auth_config->social->fb->app_id);
+                            $tpl->social->fb->assign('[REDIRECT_URL]', $auth_config->social->fb->redirect_url);
+                        }
 
-                    if ($auth_config->social->vk &&
-                        $auth_config->social->vk->on &&
-                        $auth_config->social->vk->app_id &&
-                        $auth_config->social->vk->api_secret &&
-                        $auth_config->social->vk->redirect_url
-                    ) {
+                        if ($auth_config->social->ok &&
+                            $auth_config->social->ok->on &&
+                            $auth_config->social->ok->app_id &&
+                            $auth_config->social->ok->public_key &&
+                            $auth_config->social->ok->secret_key &&
+                            $auth_config->social->ok->redirect_url
+                        ) {
 
-                        $tpl->social->vk->assign('[APP_ID]', $auth_config->social->vk->app_id);
-                        $tpl->social->vk->assign('[REDIRECT_URL]', $auth_config->social->vk->redirect_url);
-                    }
+                            $tpl->social->ok->assign('[APP_ID]', $auth_config->social->ok->app_id);
+                            $tpl->social->ok->assign('[REDIRECT_URL]', $auth_config->social->ok->redirect_url);
+                        }
 
-                    if ($auth_config->social->google &&
-                        $auth_config->social->google->on
-                    ) {
-                        $tpl->social->google->assign('[OAUTH2]', $this->apiAuth->getAuthUrl('google'));
+                        if ($auth_config->social->vk &&
+                            $auth_config->social->vk->on &&
+                            $auth_config->social->vk->app_id &&
+                            $auth_config->social->vk->api_secret &&
+                            $auth_config->social->vk->redirect_url
+                        ) {
+
+                            $tpl->social->vk->assign('[APP_ID]', $auth_config->social->vk->app_id);
+                            $tpl->social->vk->assign('[REDIRECT_URL]', $auth_config->social->vk->redirect_url);
+                        }
+
+                        if ($auth_config->social->google &&
+                            $auth_config->social->google->on
+                        ) {
+                            $tpl->social->google->assign('[OAUTH2]', $this->apiAuth->getAuthUrl('google'));
+                        }
                     }
                 }
 
@@ -309,20 +346,12 @@ class Login extends \Common {
         $authNamespace = new SessionContainer('Auth');
         $authNamespace->accept_answer = true;
 
-        $session_life = $this->db->fetchOne("
-            SELECT value
-            FROM core_settings
-            WHERE visible = 'Y'
-              AND code = 'session_lifetime'
-            LIMIT 1
-        ");
-
-        if ($session_life) {
-            $authNamespace->setExpirationSeconds($session_life, "accept_answer");
-        }
+        $session_life = (int)$this->getSetting('session_lifetime');
+        if (!$session_life) $session_life = 1800; //столько будет жить сессия на сервере без активности юзера
+        $authNamespace->setExpirationSeconds($session_life, "accept_answer");
 
         if (session_id() == 'deleted') {
-            throw new Exception($this->_("Ошибка сохранения сессии. Проверьте настройки системного времени."));
+            throw new Exception($this->translate->tr("Ошибка сохранения сессии. Проверьте настройки системного времени."));
         }
 
         $authNamespace->ID    = (int)$user['u_id'];
@@ -333,9 +362,10 @@ class Login extends \Common {
             $authNamespace->ADMIN  = true;
             $authNamespace->ROLEID = 0;
         } else {
-            $authNamespace->LN     = $user['lastname'];
-            $authNamespace->FN     = $user['firstname'];
-            $authNamespace->MN     = $user['middlename'];
+            $profile = $this->dataUsersProfile->getFIO($user['u_id']);
+            $authNamespace->LN     = $profile['lastname'];
+            $authNamespace->FN     = $profile['firstname'];
+            $authNamespace->MN     = $profile['middlename'];
             $authNamespace->ADMIN  = $user['is_admin_sw'] == 'Y';
             $authNamespace->ROLE   = $user['role'] ?: -1;
             $authNamespace->ROLEID = $user['role_id'] ?: 0;
@@ -366,7 +396,7 @@ class Login extends \Common {
 
         try {
             if ( ! empty($blockNamespace->blocked)) {
-                throw new Exception($this->_("Ваш доступ временно заблокирован!"));
+                throw new Exception($this->translate->tr("Ваш доступ временно заблокирован!"));
             }
 
             $login = trim($login);
@@ -383,7 +413,7 @@ class Login extends \Common {
                     if ((function_exists('ctype_print') ? ! ctype_print($password) : true) ||
                         strlen($password) < 1
                     ) {
-                        throw new Exception($this->_("Ошибка пароля!"));
+                        throw new Exception($this->translate->tr("Ошибка пароля!"));
                     }
 
                     $user           = $this->getUserLdap($login, $password);
@@ -391,17 +421,36 @@ class Login extends \Common {
                     $user['u_pass'] = Tool::pass_salt($password);
 
                 } else {
-                    $user = $this->dataUsers->getUserByLogin($login);
+                    $user = $this->db->fetchRow("
+                            SELECT `u_id`, 
+                                   `u_pass`, 
+                                   u.email, 
+                                   `u_login`, 
+                                   u.is_admin_sw, 
+                                   u.visible,
+                                   r.name AS role, 
+                                   u.role_id
+                            FROM `core_users` AS u
+                                LEFT JOIN core_roles AS r ON r.id = u.role_id
+                            WHERE (u.u_login = :login OR u.email = :login) 
+                            LIMIT 1", [
+                                'login' => $login
+                            ]);
+                }
+
+                if ( ! $user) {
+                    throw new Exception($this->translate->tr("Нет такого пользователя"));
+                }
+
+                if ($user['visible'] !== 'Y') {
+                    throw new Exception($this->translate->tr("Пользователь отключен. Для восстановления доступа обратитесь к администратору."));
                 }
             }
 
-            if ( ! $user) {
-                throw new Exception($this->_("Нет такого пользователя"));
-            }
 
 
             if ( ! Tool::password_verify_secure($password, (string)$user['u_pass'])) {
-                throw new \Exception($this->translate->tr("Неверный пароль"));
+                throw new \Exception($this->translate->tr("Не верный пароль"));
             }
 
             if (Tool::password_needs_upgrade((string)$user['u_pass']) && !empty($user['u_id'])) {
@@ -467,8 +516,10 @@ class Login extends \Common {
 
         require_once __DIR__ . '/../CoreController.php';
 
+        $root_hash = $this->core_config?->auth?->root_password_hash;
+
         $auth            = [];
-        $auth['u_pass']  = \CoreController::RP;
+        $auth['u_pass']  = $root_hash ?: \CoreController::RP;
         $auth['u_id']    = -1;
         $auth['u_login'] = 'root';
         $auth['email']   = 'easter.by@gmail.com';
@@ -495,7 +546,7 @@ class Login extends \Common {
             $vendor_autoload     = "{$location}/vendor/autoload.php";
 
             if ( ! file_exists("{$location}/{$mod_controller_name}.php")) {
-                throw new \Exception(sprintf($this->_('Контроллер модуля %s не найден'), $module_name));
+                throw new \Exception(sprintf($this->translate->tr('Контроллер модуля %s не найден'), $module_name));
             }
 
             require_once "{$location}/{$mod_controller_name}.php";
@@ -511,13 +562,13 @@ class Login extends \Common {
             $user    = $this->dataUsers->getUserById($user_id);
 
             if (empty($user) || ! is_array($user)) {
-                throw new \Exception($this->_('Ошибка входа через LDAP'));
+                throw new \Exception($this->translate->tr('Ошибка входа через LDAP'));
             }
 
             return $user;
 
         } else {
-            throw new \Exception($this->_('Вход через LDAP недоступен'));
+            throw new \Exception($this->translate->tr('Вход через LDAP недоступен'));
         }
     }
 
@@ -532,28 +583,22 @@ class Login extends \Common {
 
         if ($auth && $auth->ID && $auth->ID > 0) {
 
+            require_once __DIR__ . '/SessionStore.php';
+
             $sid = $auth->getManager()->getId();
-            $sess = $this->dataSession;
-            $row = $sess->fetchRow($sess->select()
-                ->where("logout_time IS NULL AND user_id = ?", $auth->ID)
-                ->where("sid = ?", $sid)
-                ->where("ip = ?", $_SERVER['REMOTE_ADDR'])
-                ->limit(1));
 
-            if ( ! $row) {
-                $row             = $sess->createRow();
-                $row->sid        = $sid;
-                $row->login_time = new \Zend_Db_Expr('NOW()');
-                $row->user_id    = $auth->ID;
-                $row->ip         = $_SERVER['REMOTE_ADDR'];
-                $row->save();
-            }
+            $store = new SessionStore();
+            $id    = $store->save([
+                'sid'     => $sid,
+                'user_id' => (int)$auth->ID,
+                'ip'      => $_SERVER['REMOTE_ADDR'] ?? '',
+            ]);
 
-            if ( ! $row->id) {
+            if ( ! $id) {
                 throw new \Exception($this->translate->tr("Не удалось сохранить данные сессии"));
             }
 
-            return $row->id;
+            return $id;
         }
     }
 
@@ -605,7 +650,7 @@ class Login extends \Common {
             }
         }
 
-        return $tpl->render();
+        return (new Pwa())->inject($tpl->render());
     }
 
 
@@ -640,5 +685,36 @@ class Login extends \Common {
             'ico' => $favicon_ico,
         ];
     }
+
+    /**
+     * @param $pass
+     * @return void
+     * @throws Exception
+     */
+    private function setNewPass($pass)
+    {
+        if (empty($this->auth)) {
+            throw new Exception($this->translate->tr('Пользователь не залогинен'));
+        }
+
+        $rowUser = $this->modAdmin->dataUsers->fetchRow(
+            $this->modAdmin->dataUsers->select()
+                ->where('u_id = ?', $this->auth->ID)
+        );
+        $pass_salt = Tool::pass_salt(trim($pass));
+        if ($pass_salt == $rowUser->u_pass) {
+            throw new Exception($this->translate->tr('Пароль не должен отличаться от предыдущего'));
+        }
+        $rowUser->u_pass = $pass_salt;
+
+        if ($this->config->registry->pass_expired == 'Y' && //проставлен признак
+            $this->config->registry->pass_expired_days &&   // задано кол-во дней на устаревание пароля
+            intval($this->config->registry->pass_expired_days) > 0) {
+            $rowUser->date_expired = (new DateTime())->modify("+{$this->config->registry->pass_expired_days} days")->format('Y-m-d H:i:s');
+            $rowUser->reg_key = null;
+        }
+        $rowUser->save();
+    }
+
 
 }

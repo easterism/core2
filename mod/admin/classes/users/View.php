@@ -100,7 +100,7 @@ class View extends \Common {
      * @throws \Zend_Exception
      * @throws \Exception
      */
-    public function getEdit(string $app, User $user = null) {
+    public function getEdit(string $app, ?User $user = null) {
 
         $edit = new \editTable('user');
 

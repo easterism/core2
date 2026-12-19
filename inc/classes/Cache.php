@@ -29,6 +29,7 @@ class Cache
         $this->adapter = $adapter;
         $this->adapter_name = $adapter::class;
         $this->namespace = $this->adapter->getOptions()->getNamespace();
+        //Tool::logToFile("/var/www/avtoprom.tech/logs/ccc.log", $this->namespace);
     }
 
     /**
@@ -61,11 +62,13 @@ class Cache
         //TODO сделать тэгирование
     }
 
-    public function clearByTags($tags) {
-        if (method_exists($this->adapter, 'clearByTags')) $this->adapter->clearByTags($tags);
+    public function clearByTags(array $tags) {
+        if (method_exists($this->adapter, 'clearByTags')) {
+            $this->adapter->clearByTags($tags);
+        }
         else {
             //TODO сделать очистку по тэгам
-            $this->adapter->clearByNamespace($this->namespace);
+            //$this->adapter->clearByNamespace($this->namespace);
         }
     }
 
