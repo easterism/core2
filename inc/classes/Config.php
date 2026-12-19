@@ -281,6 +281,7 @@ class Config implements \Countable, \Iterator, \ArrayAccess
     {
         $reader = new ConfigIniReader();
         $reader->setProcessSections(true);
+        $reader->setTypedMode(true);
         $reader->setNestSeparator(':');
         $data = $reader->fromFile($filename);
         if (!isset($data['production'])) {
@@ -294,8 +295,7 @@ class Config implements \Countable, \Iterator, \ArrayAccess
         } else {
             $out = [];
             foreach ($data['production'] as $key => $value) {
-                $value = str_replace('"', '\"', $value);
-                $out[] = $key . '="' . $value . '"';
+                $out[] = $key . '=' . $this->toIniValue($value);
             }
             $data = implode(chr(10), $out);
             $stage = $reader->fromString($data);
@@ -347,13 +347,33 @@ class Config implements \Countable, \Iterator, \ArrayAccess
         $out  = [];
 
         foreach ($data as $key => $value) {
-            if (is_scalar($value)) {
-                $out[] = $key . '="' . $value . '"';
+            if (is_scalar($value) || $value === null) {
+                $out[] = $key . '=' . $this->toIniValue($value);
             }
         }
         $data = implode(chr(10), $out);
         $this->sections = [];
         return $data;
+    }
+
+    /**
+     * Serialize a value for INI parser preserving its type.
+     *
+     * @param mixed $value
+     * @return string
+     */
+    private function toIniValue($value): string
+    {
+        if (is_bool($value)) {
+            return $value ? 'true' : 'false';
+        }
+        if ($value === null) {
+            return 'null';
+        }
+        if (is_int($value) || is_float($value)) {
+            return (string) $value;
+        }
+        return '"' . str_replace('"', '\"', (string) $value) . '"';
     }
 
     private function stageNested($stage): array
