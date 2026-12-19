@@ -11,7 +11,6 @@ require_once "Core_Db_Adapter_Pdo_Mysql.php";
 
 use Laminas\Cache\Storage;
 use Laminas\Session\Container as SessionContainer;
-use Laminas\Config\Config as LaminasConfig;
 use Core2\Config as CoreConfig;
 use Exception;
 
@@ -24,19 +23,19 @@ use Exception;
  * @property Fact                      $fact
  * @property \CoreController           $modAdmin
  * @property Model\Session             $dataSession
- * @property LaminasConfig             $core_config
+ * @property CoreConfig             $core_config
  * @property WorkerClient              $workerAdmin
  */
 class Db
 {
     /**
-     * @var LaminasConfig
+     * @var CoreConfig
      */
     protected $config;
     protected $module;
 
     /**
-     * @var LaminasConfig
+     * @var CoreConfig
      */
     private $_core_config;
 
@@ -84,7 +83,7 @@ class Db
 
     /**
      * @param string $k
-     * @return mixed|LaminasConfig|\Zend_Db_Adapter_Abstract|Log
+     * @return mixed|CoreConfig|\Zend_Db_Adapter_Abstract|Log
      * @throws \Zend_Exception
      * @throws \Exception
      */
@@ -350,10 +349,10 @@ class Db
     }
 
     /**
-     * @param LaminasConfig $database
+     * @param CoreConfig $database
      * @return \Zend_Db_Adapter_Abstract
      */
-    private function establishConnection(LaminasConfig $database): \Zend_Db_Adapter_Abstract
+    private function establishConnection(CoreConfig $database): \Zend_Db_Adapter_Abstract
     {
         $db = null;
         try {
@@ -402,11 +401,11 @@ class Db
     /**
      * получаем соединение с базой данных
      *
-     * @param LaminasConfig $database
+     * @param CoreConfig $database
      * @return \Zend_Db_Adapter_Abstract
      * @throws \Zend_Db_Exception
      */
-    protected function getConnection(LaminasConfig $database): \Zend_Db_Adapter_Abstract {
+    protected function getConnection(CoreConfig $database): \Zend_Db_Adapter_Abstract {
         $params = $database->params->toArray();
         if ($database->adapter === "Pdo_Mysql") {
             $params["adapterNamespace"] = "Core_Db_Adapter";
@@ -992,7 +991,7 @@ class Db
     /**
      * Получение конфигурации модуля
      * @param string $name
-     * @return false|LaminasConfig
+     * @return false|CoreConfig
      * @throws \Exception
      */
     final protected function getModuleConfig(string $name)

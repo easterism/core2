@@ -9,7 +9,6 @@ namespace Core2;
  * @subpackage I18n
  */
 use Laminas\I18n\Translator\Translator;
-use Laminas\Config\Config as LaminasConfig;
 
 class I18n {
 
@@ -24,7 +23,7 @@ class I18n {
     /**
      * @param Config $config
      */
-	public function __construct(LaminasConfig $config) {
+	public function __construct(Config $config) {
 
         if (isset($config->translate) && $config->translate->on) {
             try {

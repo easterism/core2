@@ -31,24 +31,19 @@ class RedisStreamQueue implements Queue
      */
     public function push(array $payload, string $queue = 'default'): bool
     {
-        try {
-            $streamName = $this->getStreamName($queue);
+        $streamName = $this->getStreamName($queue);
 
-            // 🔧 Все значения должны быть строками!
-            $fields = [
-                'payload' => json_encode($payload, JSON_THROW_ON_ERROR),
-                'created_at' => (string) time(),
-                'attempts' => '0'
-            ];
+        // 🔧 Все значения должны быть строками!
+        $fields = [
+            'payload' => json_encode($payload, JSON_THROW_ON_ERROR),
+            'created_at' => (string) time(),
+            'attempts' => '0'
+        ];
 
-            $args = $this->buildXaddCommand($streamName, $fields);
-            $messageId = $this->client->executeRaw($args);
+        $args = $this->buildXaddCommand($streamName, $fields);
+        $messageId = $this->client->executeRaw($args);
 
-            return $messageId !== false && $messageId !== null;
-        } catch (Exception $e) {
-            error_log("RedisStreamQueue push error: " . $e->getMessage());
-            return false;
-        }
+        return $messageId !== false && $messageId !== null;
     }
 
     /**

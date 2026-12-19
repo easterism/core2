@@ -27,8 +27,8 @@ class Pwa
 {
     private const SERVICE_WORKER_VERSION = '1';
 
-    private ?\Laminas\Config\Config $config;
-    private ?\Laminas\Config\Config $core_config;
+    private ?Config $config;
+    private ?Config $core_config;
     private string $base;
     private string $icon_dir;
 
@@ -53,8 +53,8 @@ class Pwa
         $config   = $registry->isRegistered('config') ? $registry->get('config') : null;
         $core_config   = $registry->isRegistered('core_config') ? $registry->get('core_config') : null;
 
-        $this->config = $config instanceof \Laminas\Config\Config ? $config : null;
-        $this->core_config = $core_config instanceof \Laminas\Config\Config ? $core_config : null;
+        $this->config = $config instanceof Config ? $config : null;
+        $this->core_config = $core_config instanceof Config ? $core_config : null;
 
         $doc_path   = defined('DOC_PATH') ? DOC_PATH : '/';
         $this->base = rtrim($doc_path, '/') . '/';
@@ -772,7 +772,7 @@ JS;
         $enabled = true;
         $pwa     = $this->cfg('system.pwa');
 
-        if ($pwa instanceof \Laminas\Config\Config && $pwa->get('enabled') !== null) {
+        if ($pwa instanceof Config && $pwa->get('enabled') !== null) {
             $enabled = $this->toBool($pwa->get('enabled'));
         }
 
@@ -859,7 +859,7 @@ JS;
     /**
      * @return mixed
      */
-    private function cfgFrom(?\Laminas\Config\Config $config, string $path) {
+    private function cfgFrom(?Config $config, string $path) {
         if (!$config) {
             return null;
         }
@@ -867,7 +867,7 @@ JS;
         $node = $config;
 
         foreach (explode('.', $path) as $key) {
-            if (!$node instanceof \Laminas\Config\Config) {
+            if (!$node instanceof Config) {
                 return null;
             }
 

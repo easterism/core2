@@ -16,8 +16,12 @@ class Emitter extends Db {
     public function __construct() {
         parent::__construct();
         $this->module = 'admin';
-        $mods = $this->db->fetchPairs("SELECT m_id, module_id FROM core_modules WHERE visible='Y'");
-        $out  = [];
+        try {
+            $mods = $this->db->fetchPairs("SELECT m_id, module_id FROM core_modules WHERE visible='Y'");
+        } catch (\Zend_Db_Statement_Exception $e) {
+            Registry::set("db|admin", null);
+            $mods = $this->db->fetchPairs("SELECT m_id, module_id FROM core_modules WHERE visible='Y'");
+        }
         foreach ($mods as $id => $mod) {
             $modController = "Mod" . ucfirst($mod) . "Controller";
 
