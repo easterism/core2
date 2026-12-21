@@ -234,15 +234,16 @@ class Db
                                 ->password,
                         );
                     }
-                    $options
-                        ->setDatabase(0)
-                        ->setNamespace($_SERVER["SERVER_NAME"] . ":Core2")
+                    $options->setDatabase(0);
+                    $options->setNamespace($_SERVER["SERVER_NAME"] . ":Core2")
                         ->setTtl(
                             $this->_core_config->cache->options->ttl ?? 172800,
                         );
                     $adapter = new Storage\Adapter\Redis($options);
                 }
-                $adapter->addPlugin(new Storage\Plugin\Serializer());
+                $adapter->addPlugin(new Storage\Plugin\Serializer(
+                    new \Laminas\Serializer\AdapterPluginManager(new \Laminas\ServiceManager\ServiceManager())
+                ));
                 $plugin = new Storage\Plugin\ExceptionHandler();
                 $plugin->getOptions()->setThrowExceptions(false);
                 $adapter->addPlugin($plugin);

@@ -1,13 +1,14 @@
 <?php
 require_once __DIR__ . "/../../bootstrap.php";
 require_once 'Acl.php';
+require_once __DIR__ . '/SessionSaveHandler.php';
 
 use Laminas\Session\Config\SessionConfig;
 use Laminas\Session\SessionManager;
-use Laminas\Session\SaveHandler\Cache AS SessionHandlerCache;
 use Laminas\Session\Container as SessionContainer;
 use Laminas\Session\Validator\HttpUserAgent;
 use Laminas\Session\Exception\SessionValidationFailedException;
+use Laminas\Cache\Psr\SimpleCache\SimpleCacheDecorator;
 use Laminas\Cache\Storage;
 use Core2\Acl;
 use Core2\Login;
@@ -16,6 +17,7 @@ use Core2\Tool;
 use Core2\Error;
 use Core2\Theme;
 use Core2\Router;
+use Core2\SessionSaveHandler;
 
 /**
  * Class Init
@@ -84,14 +86,15 @@ class Init extends Acl {
 
                 if ($this->config->session->saveHandler === 'memcached') {
                     $adapter = new Storage\Adapter\Memcached($options);
-                } elseif ($this->config->session->phpSaveHandler === 'redis') {
+                }
+                elseif ($this->config->session->phpSaveHandler === 'redis') {
                     $options = new Storage\Adapter\RedisOptions();
                     $options->setServer(!empty($this->config->session->options->server) ? $this->config->session->options->server->toArray() : ['host' => 'localhost', 'port' => 6379]);
                     if (!empty($this->config->session->options->server->password)) {
                         $options->setPassword($this->config->session->options->server->password);
                     }
-                    $options->setDatabase(1)
-                        ->setNamespace($_SERVER['SERVER_NAME'] . ":Session")
+                    $options->setDatabase(1);
+                    $options->setNamespace($_SERVER['SERVER_NAME'] . ":Session")
                         ->setTtl($this->config->session->options->ttl ?? $sess_config->getGcMaxlifetime());
 //                    $libOptions = [
 //                        'read_timeout' => 2.5,
@@ -102,7 +105,10 @@ class Init extends Acl {
                     $adapter = new Storage\Adapter\Redis($options);
                 }
 //                $sess_manager->getStorage()->markImmutable();
-                $sess_manager->setSaveHandler(new SessionHandlerCache($adapter));
+                $adapter->addPlugin(new Storage\Plugin\Serializer(
+                    new \Laminas\Serializer\AdapterPluginManager(new \Laminas\ServiceManager\ServiceManager())
+                ));
+                $sess_manager->setSaveHandler(new SessionSaveHandler(new SimpleCacheDecorator($adapter)));
             }
 
             //сохраняем менеджер сессий
