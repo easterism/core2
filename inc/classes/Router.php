@@ -1,30 +1,40 @@
 <?php
 
 namespace Core2;
-require_once "Request.php";
+use Psr\Http\Message\ServerRequestInterface;
+use GuzzleHttp\Psr7\ServerRequest;
 
-class Router extends Request
+/**
+ *
+ */
+class Router
 {
 
     private array $route = [];
-
-    public function __construct() {
-        parent::__construct();
-        $this->routeParse();
-    }
+    private ?ServerRequestInterface $request = null;
 
     public function getRoute(): array
     {
+        if (!$this->route) {
+            $this->routeParse();
+        }
         return $this->route;
     }
 
+    public function getRequest(): ServerRequestInterface
+    {
+        if (!$this->request) {
+            $this->request = ServerRequest::fromGlobals();
+        }
+        return $this->request;
+    }
 
     /**
      * Основной роутер
      */
     private function routeParse() {
         $temp  = explode("/", DOC_PATH);
-        $requestUri = $this->getUri()->getPath();
+        $requestUri = $this->getRequest()->getUri()->getPath();
         $temp2 = explode("/", $requestUri);
         foreach ($temp as $k => $v) {
             if (isset($temp2[$k]) && $temp2[$k] == $v) {
@@ -40,7 +50,7 @@ class Router extends Request
             'module'  => '',
             'action'  => 'index',
             'params'  => array(),
-            'query'   => $this->getQueryParams()
+            'query'   => $this->getRequest()->getQueryParams()
         );
 
         $co = count($temp2);
@@ -103,7 +113,7 @@ class Router extends Request
             return DOC_PATH;
         }
 
-        $scriptName = $this->request->getServerParams()['SCRIPT_NAME'] ?? '';
+        $scriptName = $this->getRequest()->getServerParams()['SCRIPT_NAME'] ?? '';
         $basePath = dirname($scriptName);
 
         return ($basePath === '/' || $basePath === '.') ? '' : $basePath;

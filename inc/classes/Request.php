@@ -5,7 +5,7 @@ use Psr\Http\Message\ServerRequestInterface;
 use GuzzleHttp\Psr7\ServerRequest;
 
 /**
- *
+ * @deprecated
  */
 class Request {
 
@@ -34,7 +34,9 @@ class Request {
         }
         $this->request = $request;
 
-        $this->query  = $_SERVER['QUERY_STRING'];
+        if (!empty($_SERVER['QUERY_STRING'])) {
+            $this->query = $_SERVER['QUERY_STRING'];
+        }
 
         $this->props['GET']    = $_GET;
         $this->props['POST']   = $_POST;
@@ -65,7 +67,7 @@ class Request {
      * @return string
      */
     public function getQueryString(): string {
-        return $this->query;
+        return http_build_query($this->getQueryParams());
     }
 
 
@@ -137,7 +139,7 @@ class Request {
      */
     public function getCookie(): array {
 
-        return $this->props['COOKIE'] ?? [];
+        return $this->getCookieParams();
     }
 
 
@@ -146,7 +148,7 @@ class Request {
      * @return string|array
      * @throws \Exception
      */
-    public function getBody(string $format = null): string|array {
+    public function getBody(?string $format = null): string|array {
 
         $request_raw = file_get_contents('php://input', 'r');
 

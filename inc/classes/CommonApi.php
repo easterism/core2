@@ -6,10 +6,10 @@ require_once 'Request.php';
 
 use Core2\Registry;
 use Core2\Error;
-use Core2\Emitter;
-use Core2\Request;
-use Core2\Routing\Router;
+use Core2\Router;
+use Core2\Routing;
 use Core2\HttpException;
+use Psr\Http\Message\ServerRequestInterface;
 
 /**
  * Class CommonApi
@@ -24,7 +24,8 @@ class CommonApi extends \Core2\Acl {
 	protected $auth;
 
     protected array $route = [];
-    private $request;
+    protected ServerRequestInterface $request;
+
 
     /**
      * CommonApi constructor.
@@ -36,10 +37,15 @@ class CommonApi extends \Core2\Acl {
 
 		$this->auth  = $reg->isRegistered('auth') ? $reg->get('auth') : null;
         $this->route = $reg->isRegistered('route') ? $reg->get('route') : [];
-        $this->request = new Request();
+        $router = new Router();
+        $this->request = $router->getRequest();
 
 	}
 
+    public function getRequest()
+    {
+        return $this->request;
+    }
 
     /**
      * @param string $method
@@ -56,7 +62,7 @@ class CommonApi extends \Core2\Acl {
      * инстансы подключенных объектов хранятся в массиве $_p
      *
      * @param string $k
-     * @return Common|null|Zend_Db_Adapter_Abstract|Zend_Config_Ini|CoreController|mixed
+     * @return Common|null|Zend_Db_Adapter_Abstract|CoreController|mixed
      * @throws Exception
      */
     public function __get($k) {
@@ -81,7 +87,6 @@ class CommonApi extends \Core2\Acl {
         }
 
 		$v = NULL;
-
 
         if ($k == 'modAdmin') {
             require_once(DOC_ROOT . 'core2/inc/CoreController.php');
@@ -213,16 +218,80 @@ class CommonApi extends \Core2\Acl {
         return $request_raw;
     }
 
+    /**
+     * Пытаемся запустить метод, прописанный в контракте
+     * @param Routing\Router $router
+     * @return array|mixed|string[]
+     * @throws Exception
+     */
+    protected function dispatchContract(Routing\Router $router)
+    {
+        // Обнуление
+        $_GET     = [];
+        $_POST    = [];
+        $_REQUEST = [];
+        $_FILES   = [];
+        $_COOKIE  = [];
+
+
+        $route_method = $router->getRoute();
+
+        if ( ! $route_method) {
+            http_response_code(404);
+            return [
+                'error_code'    => 'method_not_found',
+                'error_message' => "Метод не найден: {$_SERVER['REQUEST_METHOD']} {$_SERVER['REQUEST_URI']}"
+            ];
+        }
+
+        try {
+            return $route_method->dispatch();
+
+        } catch (HttpException $e) {
+            http_response_code($e->getCode());
+
+            return [
+                'error_code'    => $e->getErrorCode(),
+                'error_message' => $e->getMessage()
+            ];
+
+        } catch (\Zend_Db_Exception $e) {
+            $this->log->error("Database error", $e);
+            $is_debug = $this->config?->debug?->on || $this->auth->ADMIN;
+
+            http_response_code(500);
+            return [
+                'error_code'    => 'error',
+                'error_message' => $is_debug ? $e->getMessage() : $this->_('Ошибка базы данных. Обновите страницу или попробуйте позже')
+            ];
+
+        } catch (\Throwable $e) {
+            if ($e::class !== 'Exception') {
+                $this->log->error("App error", $e);
+                http_response_code(500);
+
+            } else {
+                http_response_code(400);
+            }
+            $is_debug = $this->config?->debug?->on || $this->auth->ADMIN;
+            return [
+                'error_code'    => 'error',
+                'error_message' => $e->getMessage() // : $this->_('Ошибка. Обновите страницу или попробуйте позже')
+            ];
+        }
+    }
+
 
     /**
+     * @deprecated
      * Запуск метода из роутера
-     * @param Router $router
+     * @param Routing\Router $router
      * @return mixed
      * @throws Exception
      */
-    protected function runRouter(Router $router): mixed {
+    protected function runRouter(Routing\Router $router): mixed {
 
-        $request = new Request();
+        $request = $this->request;
 
         // Обнуление
         $_GET     = [];

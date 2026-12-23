@@ -164,8 +164,8 @@ class Init extends Acl {
     public function dispatch(): mixed {
         header('Content-Type: text/html; charset=utf-8');
         // Парсим маршрут
-        $route = (new Router())->getRoute();
-
+        $router = new Router();
+        $route = $router->getRoute();
         if (!$this->auth) {
             //если нет сессии, уничтожаем адаптер
             SessionContainer::getDefaultManager()->destroy();
@@ -189,11 +189,9 @@ class Init extends Acl {
             //авторизация не прошла, а мы здесь
             //возвращаем WWW-Authenticate с правилами авторизации
             require_once 'core2/inc/classes/Api.php';
-            $route['query'] = http_build_query($route['query']); //DEPRECATED
-
             header('Content-type: application/json; charset="utf-8"');
             try {
-                $out = (new Core2\Api($route))->dispatchApiPublic();
+                $out = (new Core2\Api($router))->dispatchApiPublic();
             } catch (Exception $e) {
                 $out = Error::catchJsonException($e->getMessage(), $e->getCode());
             }
@@ -355,7 +353,7 @@ class Init extends Acl {
                 require_once 'core2/inc/classes/Api.php';
                 header('Content-type: application/json; charset="utf-8"');
                 try {
-                    return (new Core2\Api($route))->dispatchApi();
+                    return (new Core2\Api($router))->dispatchApi();
                 } catch (Exception $e) {
                     return Error::catchJsonException($e->getMessage(), $e->getCode());
                 }

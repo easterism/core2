@@ -21,9 +21,9 @@ class Api extends Acl
      * параметры запроса
      * @param array $route
      */
-    public function __construct(array $route) {
+    public function __construct(Router $router) {
         parent::__construct();
-        self::$route = $route;
+        self::$route = $router->getRoute();
     }
 
     /**
@@ -48,7 +48,7 @@ class Api extends Acl
                         '_field' => $del_table . "." . $del_field,
                         '_value' => $route['query']['value']
                     ];
-                    $route['query'] = '';
+                    $route['query'] = [];
                     Registry::set('route', $route);
                     $module = 'admin';
                     $action = 'index';
