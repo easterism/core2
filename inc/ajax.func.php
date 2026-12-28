@@ -2,12 +2,14 @@
 
 require_once __DIR__ . '/classes/Common.php';
 require_once __DIR__ . '/classes/Image.php';
+require_once __DIR__ . '/classes/Validator/IsFloat.php';
+require_once __DIR__ . '/classes/Validator/IsInt.php';
 
 use Laminas\Session\Container as SessionContainer;
 use Laminas\Validator\EmailAddress as ValidateEmailAddress;
 use Laminas\Validator\Hostname as ValidateHostname;
-use Laminas\I18n\Validator\IsFloat;
-use Laminas\I18n\Validator\IsInt;
+use Core2\Validator\IsFloat;
+use Core2\Validator\IsInt;
 use Aws\S3\S3Client;
 
 /**
