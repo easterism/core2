@@ -291,8 +291,6 @@ class CommonApi extends \Core2\Acl {
      */
     protected function runRouter(Routing\Router $router): mixed {
 
-        $request = $this->request;
-
         // Обнуление
         $_GET     = [];
         $_POST    = [];
@@ -312,7 +310,7 @@ class CommonApi extends \Core2\Acl {
         }
 
         try {
-            return $route_method->run($request);
+            return $route_method->run(new \Core2\Request());
 
         } catch (HttpException $e) {
             http_response_code($e->getCode());

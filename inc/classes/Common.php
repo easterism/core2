@@ -243,7 +243,115 @@ class Common extends \Core2\Acl {
 	}
 
 
-	
+    /**
+     * Запуск расчета цен спецификаций для калькуляции
+     * @param string $module
+     * @param string $method
+     * @param array  $params
+     * @return string
+     * @throws Exception
+     */
+    public function startCli(string $module, string $method, array $params = []): string {
+
+        if ( ! function_exists('exec')) {
+            throw new \Exception("function 'exec' not found");
+        }
+
+        $php_path = $this->config->php && $this->config->php->path ? $this->config->php->path : '';
+
+        if ( ! $php_path) {
+            $system_php_path = exec('which php');
+            if ( ! empty($system_php_path)) {
+                $php_path = $system_php_path;
+            } else {
+                throw new \Exception('php not found');
+            }
+        }
+
+        $cmd = sprintf(
+            '%s %s --module %s --action %s --section %s',
+            $php_path,
+            DOC_ROOT . 'core2/cli.php',
+            $module,
+            $method,
+            $this->config->system ? $this->config->system->host : '',
+        );
+
+        foreach ($params as $param) {
+            $cmd .= " -p '{$param}'";
+        }
+
+        $output = [];
+        exec($cmd, $output);
+
+        return trim(implode('', $output));
+    }
+
+
+    /**
+     * Запуск метода cli в отдельном процессе
+     * @param string      $module
+     * @param string      $method
+     * @param array       $params
+     * @param string|null $log_file путь к файлу, куда писать stdout/stderr процесса
+     *                              (null — вывод отбрасывается)
+     * @return int PID
+     * @throws Exception
+     */
+    public function startCliBg(string $module, string $method, array $params = [], ?string $log_file = null): int {
+
+        if ( ! function_exists('exec')) {
+            throw new \Exception("function 'exec' not found");
+        }
+
+        $php_path = $this->config->php && $this->config->php->path ? $this->config->php->path : '';
+
+        if ( ! $php_path) {
+            $system_php_path = exec('which php');
+            if ( ! empty($system_php_path)) {
+                $php_path = $system_php_path;
+            } else {
+                throw new \Exception('php not found');
+            }
+        }
+
+        if ($log_file !== null) {
+            $log_dir = dirname($log_file);
+
+            if ( ! is_dir($log_dir)) {
+                throw new \Exception("Папка для логов не найдена: {$log_dir}");
+            }
+            if ( ! is_writable($log_dir)) {
+                throw new \Exception("Папка для логов недоступна для записи: {$log_dir}");
+            }
+        }
+
+        $cmd = sprintf(
+            '%s %s --module %s --action %s --section %s',
+            $php_path,
+            DOC_ROOT . 'core2/cli.php',
+            $module,
+            $method,
+            $this->config->system ? $this->config->system->host : '',
+        );
+
+        foreach ($params as $param) {
+            $cmd .= " -p '{$param}'";
+        }
+
+        $output = $log_file !== null
+            ? '> ' . escapeshellarg($log_file) . ' 2>&1'
+            : '> /dev/null 2>&1';
+
+        $cmd .= " {$output} & echo $!";
+
+        $output = [];
+        exec($cmd, $output);
+
+        return (int)trim(current($output));
+    }
+
+
 	/**
 	 * Check if $r in available request. If no, unset request key
 	 * @param array $r - key->value array
@@ -330,6 +438,28 @@ class Common extends \Core2\Acl {
 
         $src_mod = $this->getModuleLoc($module);
         return Tool::getJs($src_mod . $src, $chachable);
+	}
+
+
+    /**
+     * Link to JS file
+     * @param string $src JS filename
+     * @param bool   $chachable
+     * @return string
+     */
+	protected function getJs(string $src, bool $chachable = false): string {
+
+        return Tool::getJs($src, $chachable);
+	}
+
+
+    /**
+     * @param string $src
+     * @return string
+     */
+	protected function getCss(string $src): string {
+
+        return Tool::getCss($src);
 	}
 
 
